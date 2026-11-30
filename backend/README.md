@@ -122,6 +122,8 @@ El realm `cuidagua` se importa al crear el contenedor de Keycloak e incluye:
 | `personal1`  | `personal123`  | PERSONAL, CIUDADANO | `personal`      |
 | `admin1`     | `admin123`     | ADMIN, CIUDADANO    | `administrador` |
 
+También incluye el cliente confidencial `cuidagua-api` (con cuenta de servicio), que la API usa para crear las cuentas de `POST /api/auth/registro`.
+
 > Las credenciales y la configuración de Keycloak son **solo para desarrollo**.
 
 ---
@@ -182,6 +184,41 @@ Estados, categorías y tipos usan **los mismos valores en minúsculas que la bas
 | Estado del reporte | `pendiente`, `en_revision`, `resuelto`, `rechazado` |
 | Categoría del reporte | `fuga`, `tuberia_danada`, `falta_suministro`, `baja_presion`, `otro` |
 | Tipo de aviso | `corte`, `restablecimiento`, `mantenimiento`, `baja_presion` |
+
+### Autenticación (`/api/auth`)
+
+| Método | Ruta                 | Acceso  | Descripción |
+|--------|----------------------|---------|-------------|
+| POST   | `/api/auth/login`    | Público | Inicia sesión con `correo` (o nombre de usuario) y `contrasena`. Devuelve los tokens y el usuario con su `rol`. 401 si son incorrectos. |
+| POST   | `/api/auth/registro` | Público | Crea la cuenta de un **ciudadano** en Keycloak (`nombre`, `apellidos`, `correo`, `contrasena` de 8 a 64 caracteres) y devuelve la sesión ya iniciada. 409 si el correo ya existe. |
+| POST   | `/api/auth/refresh`  | Público | Recibe `refreshToken` y devuelve tokens nuevos sin pedir la contraseña. 401 si ya venció. |
+
+```http
+POST /api/auth/login
+Content-Type: application/json
+
+{ "correo": "ciudadano1@cuidagua.local", "contrasena": "ciudadano123" }
+```
+
+```json
+{
+  "exito": true,
+  "mensaje": "Sesión iniciada",
+  "datos": {
+    "accessToken": "eyJhbGciOi...",
+    "tipoToken": "Bearer",
+    "expiraEn": 1800,
+    "refreshToken": "eyJhbGciOi...",
+    "refreshExpiraEn": 1800,
+    "usuario": { "id": 1, "nombre": "Carla Ciudadana", "correo": "ciudadano1@cuidagua.local", "rol": "ciudadano" }
+  }
+}
+```
+
+- `correo` también acepta el nombre de usuario (`ciudadano1`) y los nombres de campo `usuario` o `username`.
+- Registro y refresh responden con el mismo `datos` que el login (registro con **201**).
+- Si Keycloak no responde, las tres rutas devuelven **503**.
+- Las cuentas creadas con `/registro` siempre son de ciudadano. El personal y los administradores se dan de alta en la consola de Keycloak.
 
 ### Zonas (`/api/zonas`)
 
@@ -257,7 +294,8 @@ Un valor desconocido en un filtro responde 400 con la lista de valores permitido
 
 ### Seguridad y usuarios
 
-- Los tokens son JWT emitidos por Keycloak (realm `cuidagua`, cliente `cuidagua-app`) y se envían en `Authorization: Bearer <token>`.
+- Los tokens son JWT emitidos por Keycloak (realm `cuidagua`, cliente `cuidagua-app`) y se envían en `Authorization: Bearer <token>`. La app los obtiene con `POST /api/auth/login` (o directamente de Keycloak).
+- Para crear cuentas, la API usa el cliente confidencial `cuidagua-api` de Keycloak, cuya cuenta de servicio tiene los permisos `manage-users`, `view-users` y `view-realm`. Su secret (`KEYCLOAK_ADMIN_CLIENT_SECRET`) es solo de desarrollo; en un servidor real se cambia en Keycloak y en la variable.
 - Los roles se leen de `realm_access.roles`: `CIUDADANO`, `PERSONAL` y `ADMIN`.
 - **La API nunca guarda contraseñas.** En la primera petición autenticada de cada persona, la API crea su fila en `usuarios` a partir del token (ver [sección 7](#usuarios-y-keycloak)). Los reportes, avisos e historial se relacionan con esa fila (`usuario_id`, `creado_por_id`, `responsable_id`).
 
@@ -589,7 +627,7 @@ docker compose -f docker-compose.dev.yml up -d
 
 En Codespaces, lo equivalente es **Rebuild Container** desde la paleta de comandos, aunque el volumen puede conservarse. Si después de reconstruir sigue el error, usa la opción 1.
 
-**Keycloak (nuevo rol `PERSONAL` y usuario `personal1`):** Keycloak solo importa el realm cuando no existe. Como guarda sus datos dentro de su contenedor (sin volumen), **recrear** el contenedor (`down` + `up`, o *Rebuild Container*) vuelve a importar `realm-cuidagua.json`. Un simple reinicio (`restart`) no basta. También puedes crear el rol y el usuario a mano en la consola `http://localhost:8180` (`admin` / `admin`).
+**Keycloak (nuevo rol `PERSONAL`, usuario `personal1` o cliente `cuidagua-api` para el registro):** Keycloak solo importa el realm cuando no existe. Como guarda sus datos dentro de su contenedor (sin volumen), **recrear** el contenedor (`down` + `up`, o *Rebuild Container*) vuelve a importar `realm-cuidagua.json`. Un simple reinicio (`restart`) no basta. También puedes crear el rol y el usuario a mano en la consola `http://localhost:8180` (`admin` / `admin`).
 
 ---
 
@@ -696,9 +734,56 @@ También se puede iniciar sesión con el correo (`ciudadano1@cuidagua.local`, et
 
 > **Android y HTTP:** desde Android 9, las apps bloquean `http://` por defecto. Para desarrollo agrega `android:usesCleartextTraffic="true"` en la etiqueta `<application>` de `android/app/src/main/AndroidManifest.xml`.
 
-### Iniciar sesión: pedir el token a Keycloak
+### Iniciar sesión y crear cuenta desde la API (recomendado)
 
-La API **no tiene** un endpoint de login: la app pide el token directamente a Keycloak con el usuario y la contraseña, y después lo manda en cada petición protegida.
+La app ya no necesita hablar con Keycloak: usa `POST /api/auth/login`, `POST /api/auth/registro` y `POST /api/auth/refresh` (ver [sección 4](#autenticación-apiauth)). La respuesta trae el token **y** el rol, así que no hace falta llamar después a `/api/usuarios/me`.
+
+```dart
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+
+const apiUrl = 'http://10.0.2.2:8080/api'; // emulador; en la PC localhost, en el celular la IP de la PC
+
+/// Devuelve `datos` (accessToken, refreshToken, usuario{id, nombre, correo, rol})
+/// o lanza una excepción con el mensaje de la API (ej. "Correo o contraseña incorrectos").
+Future<Map<String, dynamic>> iniciarSesion(String correo, String contrasena) =>
+    _sesion('auth/login', {'correo': correo, 'contrasena': contrasena});
+
+Future<Map<String, dynamic>> crearCuenta(
+        String nombre, String apellidos, String correo, String contrasena) =>
+    _sesion('auth/registro', {
+      'nombre': nombre,
+      'apellidos': apellidos,
+      'correo': correo,
+      'contrasena': contrasena,
+    });
+
+Future<Map<String, dynamic>> renovarSesion(String refreshToken) =>
+    _sesion('auth/refresh', {'refreshToken': refreshToken});
+
+Future<Map<String, dynamic>> _sesion(String ruta, Map<String, String> datos) async {
+  final respuesta = await http.post(
+    Uri.parse('$apiUrl/$ruta'),
+    headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+    body: jsonEncode(datos),
+  );
+  final cuerpo = jsonDecode(respuesta.body) as Map<String, dynamic>;
+  if (cuerpo['exito'] != true) throw Exception(cuerpo['mensaje']);
+  return cuerpo['datos'] as Map<String, dynamic>;
+}
+```
+
+Flujo:
+
+1. Pantalla de login → `iniciarSesion(correo, contrasena)`. Guardar `accessToken`, `refreshToken` y `usuario`.
+2. Según `usuario['rol']` (`ciudadano`, `personal` o `administrador`), mostrar las pantallas de ciudadano o de administración. Ya no hace falta que la persona elija su rol.
+3. Pantalla "Crear cuenta" → `crearCuenta(...)`. Si responde bien, la sesión ya queda iniciada.
+4. En cada petición protegida, enviar `Authorization: Bearer <accessToken>`.
+5. El token dura **30 minutos**. Si una petición responde **401**, llamar a `renovarSesion(refreshToken)`; si eso también da 401, volver al login.
+
+### Otra opción: pedir el token directamente a Keycloak
+
+Sigue funcionando: la app pide el token a Keycloak con el usuario y la contraseña, y después lo manda en cada petición protegida.
 
 ```http
 POST {keycloak}/realms/cuidagua/protocol/openid-connect/token

@@ -177,6 +177,238 @@
       ]
     },
     {
+      "name": "1b. Login y registro desde la API",
+      "item": [
+        {
+          "name": "Login de ciudadano1 por la API (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Inicia sesión (200)', function () { pm.response.to.have.status(200); });",
+                  "const datos = pm.response.json().datos;",
+                  "pm.test('Devuelve tokens y el rol', function () {",
+                  "  pm.expect(datos.accessToken).to.be.a('string');",
+                  "  pm.expect(datos.refreshToken).to.be.a('string');",
+                  "  pm.expect(datos.tipoToken).to.eql('Bearer');",
+                  "  pm.expect(datos.usuario.rol).to.eql('ciudadano');",
+                  "});",
+                  "pm.collectionVariables.set('refreshToken', datos.refreshToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"correo\": \"ciudadano1@cuidagua.local\",\n  \"contrasena\": \"ciudadano123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Login de admin1 con nombre de usuario (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Inicia sesión (200)', function () { pm.response.to.have.status(200); });",
+                  "pm.test('El rol es administrador', function () { pm.expect(pm.response.json().datos.usuario.rol).to.eql('administrador'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuario\": \"admin1\",\n  \"contrasena\": \"admin123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Login con contraseña incorrecta (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rechaza las credenciales (401)', function () { pm.response.to.have.status(401); });",
+                  "pm.test('Mensaje claro', function () { pm.expect(pm.response.json().mensaje).to.eql('Correo o contraseña incorrectos'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"correo\": \"ciudadano1@cuidagua.local\",\n  \"contrasena\": \"incorrecta\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Registro de ciudadano nuevo (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('correoNuevo', 'prueba' + Date.now() + '@correo.com');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Crea la cuenta (201)', function () { pm.response.to.have.status(201); });",
+                  "const datos = pm.response.json().datos;",
+                  "pm.test('Devuelve la sesión iniciada como ciudadano', function () {",
+                  "  pm.expect(datos.accessToken).to.be.a('string');",
+                  "  pm.expect(datos.usuario.rol).to.eql('ciudadano');",
+                  "  pm.expect(datos.usuario.correo).to.eql(pm.collectionVariables.get('correoNuevo'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"María\",\n  \"apellidos\": \"González\",\n  \"correo\": \"{{correoNuevo}}\",\n  \"contrasena\": \"secreta123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/registro"
+          }
+        },
+        {
+          "name": "Registro con correo repetido (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('No permite correo repetido (409)', function () { pm.response.to.have.status(409); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"María\",\n  \"apellidos\": \"González\",\n  \"correo\": \"{{correoNuevo}}\",\n  \"contrasena\": \"secreta123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/registro"
+          }
+        },
+        {
+          "name": "Registro con datos inválidos (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Valida los campos (400)', function () { pm.response.to.have.status(400); });",
+                  "pm.test('Indica correo y contraseña', function () {",
+                  "  const errores = pm.response.json().errores;",
+                  "  pm.expect(errores).to.have.property('correo');",
+                  "  pm.expect(errores).to.have.property('contrasena');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"María\",\n  \"apellidos\": \"González\",\n  \"correo\": \"no-es-correo\",\n  \"contrasena\": \"123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/registro"
+          }
+        },
+        {
+          "name": "Renovar sesión con refreshToken (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Renueva la sesión (200)', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Devuelve un token nuevo', function () { pm.expect(pm.response.json().datos.accessToken).to.be.a('string'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/refresh"
+          }
+        }
+      ]
+    },
+    {
       "name": "2. Zonas",
       "item": [
         {
@@ -1038,6 +1270,14 @@
     },
     {
       "key": "avisoId",
+      "value": ""
+    },
+    {
+      "key": "refreshToken",
+      "value": ""
+    },
+    {
+      "key": "correoNuevo",
       "value": ""
     }
   ]

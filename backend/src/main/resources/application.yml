@@ -38,6 +38,17 @@ cuidagua:
   keycloak:
     issuers: ${KEYCLOAK_ISSUERS:${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/cuidagua}}
     jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/cuidagua}/protocol/openid-connect/certs}
+    # Inicio de sesión y registro desde la API (POST /api/auth/...):
+    # - KEYCLOAK_URL: dirección con la que la API habla con Keycloak (en Docker, http://keycloak:8180).
+    #   Su issuer (KEYCLOAK_URL/realms/cuidagua) también debe estar en KEYCLOAK_ISSUERS.
+    # - cuidagua-app: cliente público con el que se piden los tokens de los usuarios.
+    # - cuidagua-api: cliente confidencial con cuenta de servicio para crear cuentas de ciudadanos.
+    #   El secret por defecto es solo para desarrollo (coincide con keycloak/realm-cuidagua.json).
+    url: ${KEYCLOAK_URL:http://localhost:8180}
+    realm: ${KEYCLOAK_REALM:cuidagua}
+    app-client-id: ${KEYCLOAK_APP_CLIENT_ID:cuidagua-app}
+    admin-client-id: ${KEYCLOAK_ADMIN_CLIENT_ID:cuidagua-api}
+    admin-client-secret: ${KEYCLOAK_ADMIN_CLIENT_SECRET:cuidagua-api-secret-dev}
 
 management:
   endpoints:

@@ -68,8 +68,13 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-cuidagua}
       # Llaves públicas de Keycloak por la red interna de Docker.
       KEYCLOAK_JWK_SET_URI: http://keycloak:8180/realms/cuidagua/protocol/openid-connect/certs
-      # Issuers aceptados: PC (localhost / 127.0.0.1), emulador de Android (10.0.2.2) y celular (IP_LAN).
+      # Login y registro desde la API (POST /api/auth/...) por la red interna de Docker.
+      KEYCLOAK_URL: http://keycloak:8180
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-cuidagua-api-secret-dev}
+      # Issuers aceptados: PC (localhost / 127.0.0.1), emulador de Android (10.0.2.2), celular (IP_LAN)
+      # y keycloak:8180 (tokens que la API pide a Keycloak en /api/auth/login).
       KEYCLOAK_ISSUERS: >-
+        http://keycloak:8180/realms/cuidagua,
         http://localhost:8180/realms/cuidagua,
         http://127.0.0.1:8180/realms/cuidagua,
         http://10.0.2.2:8180/realms/cuidagua,

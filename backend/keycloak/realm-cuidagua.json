@@ -38,6 +38,20 @@
       "attributes": {
         "pkce.code.challenge.method": "S256"
       }
+    },
+    {
+      "clientId": "cuidagua-api",
+      "name": "API CuidAgua (registro de ciudadanos)",
+      "description": "Cliente confidencial de la API. Su cuenta de servicio crea las cuentas de los ciudadanos. El secret es solo para desarrollo.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "cuidagua-api-secret-dev",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false
     }
   ],
   "users": [
@@ -76,6 +90,14 @@
         { "type": "password", "value": "admin123", "temporary": false }
       ],
       "realmRoles": ["ADMIN", "CIUDADANO"]
+    },
+    {
+      "username": "service-account-cuidagua-api",
+      "enabled": true,
+      "serviceAccountClientId": "cuidagua-api",
+      "clientRoles": {
+        "realm-management": ["manage-users", "view-users", "view-realm"]
+      }
     }
   ]
 }

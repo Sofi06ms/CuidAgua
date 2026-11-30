@@ -10,8 +10,8 @@ import 'admin_avisos.dart';
 import 'admin_panel.dart';
 import 'admin_reportes.dart';
 
-/// App del administrador: barra lateral en pantallas anchas,
-/// barra inferior flotante en pantallas angostas.
+/// Panel web del administrador: barra lateral en pantallas anchas,
+/// barra inferior flotante si la ventana es angosta.
 class AdminShell extends StatefulWidget {
   final Usuario usuario;
 
@@ -66,7 +66,9 @@ class _AdminShellState extends State<AdminShell> {
 
   void _cerrarSesion() {
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      MaterialPageRoute(
+        builder: (_) => const LoginScreen(rol: RolUsuario.administrador),
+      ),
       (_) => false,
     );
   }

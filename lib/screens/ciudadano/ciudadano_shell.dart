@@ -9,7 +9,7 @@ import '../../widgets/navegacion.dart';
 import '../../widgets/nuevo_reporte_sheet.dart';
 import '../login_screen.dart';
 
-/// App del ciudadano: inicio, avisos, mis reportes y perfil.
+/// App móvil del ciudadano: inicio, avisos, mis reportes y perfil.
 class CiudadanoShell extends StatefulWidget {
   final Usuario usuario;
 
@@ -102,15 +102,15 @@ class _CiudadanoShellState extends State<CiudadanoShell> {
 
   void _cerrarSesion() {
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      MaterialPageRoute(
+        builder: (_) => const LoginScreen(rol: RolUsuario.ciudadano),
+      ),
       (_) => false,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final ancho = MediaQuery.sizeOf(context).width >= anchoEscritorio;
-
     final destinos = [
       const DestinoNav(
         icono: Icons.home_outlined,
@@ -183,34 +183,6 @@ class _CiudadanoShellState extends State<CiudadanoShell> {
           )
         : null;
 
-    if (ancho) {
-      return Scaffold(
-        floatingActionButton: fab,
-        body: Row(
-          children: [
-            BarraLateral(
-              destinos: destinos,
-              seleccion: _tab,
-              onSeleccion: (i) => setState(() => _tab = i),
-              pie: PieLateral(
-                avatar: const Icon(
-                  Icons.groups_rounded,
-                  color: Colors.white,
-                  size: 30,
-                ),
-                titulo: 'Col. ${_usuario.colonia}',
-                subtitulo: 'Comunidad CuidAgua',
-                iconoAccion: Icons.keyboard_arrow_right_rounded,
-                tooltip: 'Ver mi perfil',
-                onTap: () => setState(() => _tab = 3),
-              ),
-            ),
-            Expanded(child: paginas),
-          ],
-        ),
-      );
-    }
-
     return Scaffold(
       floatingActionButton: fab,
       body: SafeArea(
@@ -271,26 +243,15 @@ class _Contenedor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ancho = MediaQuery.sizeOf(context).width >= anchoEscritorio;
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          ancho ? 28 : 16,
-          ancho ? 24 : 8,
-          ancho ? 28 : 16,
-          ancho ? 40 : 100,
-        ),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
         children: [
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1120),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children,
-              ),
-            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
           ),
         ],
       ),
@@ -570,13 +531,16 @@ class _AccionesRapidas extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, c) {
         final columnas = c.maxWidth > 700 ? 6 : 3;
-        return GridView.count(
-          crossAxisCount: columnas,
+        return GridView(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: columnas == 6 ? 1.0 : 0.92,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columnas,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            // Altura fija: cabe icono + dos renglones en cualquier celular.
+            mainAxisExtent: 128,
+          ),
           children: [
             for (final (tipo, color) in _acciones)
               Card(
@@ -1153,11 +1117,14 @@ class _PerfilState extends State<_Perfil> {
                                     color: Colors.white,
                                   ),
                                   const SizedBox(width: 4),
-                                  Text(
-                                    'Col. ${u.colonia}',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w700,
+                                  Flexible(
+                                    child: Text(
+                                      'Col. ${u.colonia}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                   ),
                                 ],

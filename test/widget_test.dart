@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cuidagua_app/main.dart';
+import 'package:cuidagua_app/main_admin.dart';
 
 // La mascota del encabezado se anima sin fin, así que se avanza el reloj
 // con pump(duración) en lugar de pumpAndSettle().
@@ -18,24 +19,21 @@ Future<void> tamano(WidgetTester tester, Size size) async {
 }
 
 Future<void> entrar(WidgetTester tester, {required bool admin}) async {
-  await tester.pumpWidget(const MyApp());
+  await tester.pumpWidget(
+    admin ? const CuidAguaAdminApp() : const CuidAguaCiudadanoApp(),
+  );
   await avanzar(tester, 300);
-  if (admin) {
-    await tester.tap(find.text('Administrador'));
-    await avanzar(tester, 300);
-    await tester.tap(find.text('Entrar al panel'));
-  } else {
-    await tester.tap(find.text('Entrar'));
-  }
+  await tester.tap(find.text(admin ? 'Entrar al panel' : 'Entrar'));
   await avanzar(tester, 2500);
 }
 
 void main() {
+  // App móvil del ciudadano: tamaños de teléfono.
   for (final (nombre, size) in [
     ('celular', const Size(390, 844)),
-    ('escritorio', const Size(1440, 900)),
+    ('celular pequeño', const Size(360, 740)),
   ]) {
-    group('En $nombre', () {
+    group('App ciudadano en $nombre', () {
       testWidgets('ciudadano: inicio, reportar, avisos, reportes, perfil', (
         tester,
       ) async {
@@ -47,6 +45,8 @@ void main() {
         expect(find.text('Corte programado'), findsWidgets);
 
         // Formulario: validación de campos obligatorios.
+        await tester.ensureVisible(find.text('Reportar ahora'));
+        await tester.pump();
         await tester.tap(find.text('Reportar ahora'));
         await avanzar(tester, 600);
         expect(find.text('Nuevo reporte'), findsOneWidget);
@@ -72,7 +72,15 @@ void main() {
         await avanzar(tester, 300);
         expect(find.text('Cerrar sesión'), findsOneWidget);
       });
+    });
+  }
 
+  // Panel web del administrador: escritorio y ventana angosta.
+  for (final (nombre, size) in [
+    ('escritorio', const Size(1440, 900)),
+    ('ventana angosta', const Size(800, 900)),
+  ]) {
+    group('Panel admin en $nombre', () {
       testWidgets('administrador: panel, reportes y avisos', (tester) async {
         await tamano(tester, size);
         await entrar(tester, admin: true);
@@ -88,9 +96,9 @@ void main() {
         // (Los datos simulados se comparten entre pruebas, así que no se
         // asume un número fijo.)
         final chip = find.textContaining('Pendiente (').first;
-        final n = RegExp(
-          r'\((\d+)\)',
-        ).firstMatch(tester.widget<Text>(chip).data!)!.group(1);
+        final n = RegExp(r'\((\d+)\)')
+            .firstMatch(tester.widget<Text>(chip).data!)!
+            .group(1);
         await tester.tap(chip);
         await avanzar(tester, 300);
         expect(find.textContaining('Mostrando $n de'), findsOneWidget);

@@ -3,13 +3,18 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/comunes.dart';
 import '../widgets/ilustraciones.dart';
 import 'admin/admin_shell.dart';
 import 'ciudadano/ciudadano_shell.dart';
+import 'registro_screen.dart';
 
+/// Inicio de sesión. Cada app usa el suyo:
+/// - Ciudadano (app móvil): diseño de celular siempre.
+/// - Administrador (panel web): dos columnas en pantallas anchas.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final RolUsuario rol;
+
+  const LoginScreen({super.key, this.rol = RolUsuario.ciudadano});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -17,13 +22,18 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _correoController = TextEditingController(text: 'maria@correo.mx');
-  final _contrasenaController = TextEditingController(text: '1234');
+  late final _correoController = TextEditingController(
+    text: _esAdmin ? 'admin@cuidagua.mx' : 'maria@correo.mx',
+  );
+  late final _contrasenaController = TextEditingController(
+    text: _esAdmin ? 'admin123' : '1234',
+  );
   final _apiService = ApiService();
 
-  RolUsuario _rol = RolUsuario.ciudadano;
   bool _ocultarContrasena = true;
   bool _cargando = false;
+
+  bool get _esAdmin => widget.rol == RolUsuario.administrador;
 
   @override
   void dispose() {
@@ -33,20 +43,6 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _cambiarRol(RolUsuario rol) {
-    setState(() {
-      _rol = rol;
-      // Credenciales de demostración para cada rol.
-      if (rol == RolUsuario.administrador) {
-        _correoController.text = 'admin@cuidagua.mx';
-        _contrasenaController.text = 'admin123';
-      } else {
-        _correoController.text = 'maria@correo.mx';
-        _contrasenaController.text = '1234';
-      }
-    });
-  }
-
   Future<void> _entrar() async {
     if (!_formKey.currentState!.validate() || _cargando) return;
     setState(() => _cargando = true);
@@ -54,7 +50,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final usuario = await _apiService.iniciarSesion(
       _correoController.text.trim(),
       _contrasenaController.text,
-      _rol,
+      widget.rol,
     );
 
     if (!mounted) return;
@@ -81,11 +77,11 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       body: LayoutBuilder(
         builder: (context, c) {
-          final ancho = c.maxWidth >= 900;
-          if (ancho) {
+          // Solo el panel web del administrador usa dos columnas.
+          if (_esAdmin && c.maxWidth >= 900) {
             return Row(
               children: [
-                const Expanded(child: _PanelMarca()),
+                const Expanded(child: _PanelMarca(admin: true)),
                 Expanded(
                   child: Center(
                     child: SingleChildScrollView(
@@ -100,32 +96,38 @@ class _LoginScreenState extends State<LoginScreen> {
               ],
             );
           }
-          return SingleChildScrollView(
-            child: Column(
-              children: [
-                const SizedBox(
-                  width: double.infinity,
-                  height: 320,
-                  child: _PanelMarca(compacto: true),
-                ),
-                Transform.translate(
-                  offset: const Offset(0, -36),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Card(
-                      elevation: 8,
-                      shadowColor: const Color(0x330B2350),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30),
-                      ),
+          return Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      height: 320,
+                      child: _PanelMarca(compacto: true, admin: _esAdmin),
+                    ),
+                    Transform.translate(
+                      offset: const Offset(0, -36),
                       child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: _formulario(context),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Card(
+                          elevation: 8,
+                          shadowColor: const Color(0x330B2350),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: _formulario(context),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           );
         },
@@ -136,13 +138,47 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _formulario(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final esAdmin = _rol == RolUsuario.administrador;
 
     return Form(
       key: _formKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_esAdmin) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.azul.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.admin_panel_settings_rounded,
+                      size: 16,
+                      color: AppTheme.azul,
+                    ),
+                    SizedBox(width: 6),
+                    Text(
+                      'PANEL ADMINISTRATIVO',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.azul,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Text(
             '¡Hola de nuevo!',
             style: theme.textTheme.headlineSmall?.copyWith(
@@ -151,32 +187,10 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Elige cómo quieres entrar',
+            _esAdmin
+                ? 'Acceso para personal autorizado'
+                : 'Entra para reportar y consultar el agua de tu colonia',
             style: TextStyle(color: scheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: _OpcionRol(
-                  icono: Icons.person_rounded,
-                  titulo: 'Ciudadano',
-                  detalle: 'Reporta y consulta',
-                  seleccionado: !esAdmin,
-                  onTap: () => _cambiarRol(RolUsuario.ciudadano),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _OpcionRol(
-                  icono: Icons.admin_panel_settings_rounded,
-                  titulo: 'Administrador',
-                  detalle: 'Gestiona incidencias',
-                  seleccionado: esAdmin,
-                  onTap: () => _cambiarRol(RolUsuario.administrador),
-                ),
-              ),
-            ],
           ),
           const SizedBox(height: 22),
           TextFormField(
@@ -229,7 +243,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     children: [
                       Flexible(
                         child: Text(
-                          esAdmin ? 'Entrar al panel' : 'Entrar',
+                          _esAdmin ? 'Entrar al panel' : 'Entrar',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -238,6 +252,32 @@ class _LoginScreenState extends State<LoginScreen> {
                     ],
                   ),
           ),
+          if (!_esAdmin) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '¿No tienes cuenta?',
+                  style: TextStyle(color: scheme.onSurfaceVariant),
+                ),
+                TextButton(
+                  onPressed: _cargando
+                      ? null
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const RegistroScreen(),
+                          ),
+                        ),
+                  child: const Text(
+                    'Crear cuenta',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(12),
@@ -255,7 +295,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    esAdmin ? 'Demo: admin@cuidagua.mx / admin123' : 'Demo: cualquier correo y contraseña de 4+ caracteres',
+                    _esAdmin ? 'Demo: admin@cuidagua.mx / admin123' : 'Demo: cualquier correo y contraseña de 4+ caracteres',
                     style: TextStyle(
                       fontSize: 12.5,
                       color: scheme.onSecondaryContainer,
@@ -271,93 +311,40 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-class _OpcionRol extends StatelessWidget {
-  final IconData icono;
-  final String titulo;
-  final String detalle;
-  final bool seleccionado;
-  final VoidCallback onTap;
-
-  const _OpcionRol({
-    required this.icono,
-    required this.titulo,
-    required this.detalle,
-    required this.seleccionado,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      decoration: BoxDecoration(
-        color: seleccionado
-            ? scheme.primaryContainer
-            : scheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: seleccionado ? scheme.primary : Colors.transparent,
-          width: 2,
-        ),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    IconoCirculo(
-                      icono: icono,
-                      color: seleccionado ? scheme.primary : scheme.outline,
-                      tamano: 40,
-                    ),
-                    const Spacer(),
-                    Icon(
-                      seleccionado
-                          ? Icons.radio_button_checked_rounded
-                          : Icons.radio_button_off_rounded,
-                      size: 18,
-                      color: seleccionado ? scheme.primary : scheme.outline,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  titulo,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                Text(
-                  detalle,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _PanelMarca extends StatelessWidget {
   final bool compacto;
+  final bool admin;
 
-  const _PanelMarca({this.compacto = false});
+  const _PanelMarca({this.compacto = false, this.admin = false});
 
   @override
   Widget build(BuildContext context) {
     final isDark = context.esOscuro;
     final tinta = isDark ? Colors.white : AppTheme.tinta;
+    final titulo = admin ? 'Gestiona cada\ngota.' : 'Cada gota\ncuenta.';
+    final descripcion = admin
+        ? 'Atiende reportes, prioriza incidencias y publica avisos '
+              'para cada colonia.'
+        : 'Reporta fugas, consulta cortes de suministro y da '
+              'seguimiento a los problemas de agua en tu colonia.';
+    final beneficios = admin
+        ? const [
+            (
+              Icons.assignment_turned_in_rounded,
+              'Da seguimiento a cada reporte',
+            ),
+            (Icons.campaign_rounded, 'Publica avisos de cortes y horarios'),
+            (Icons.insights_rounded, 'Consulta indicadores por colonia'),
+          ]
+        : const [
+            (Icons.bolt_rounded, 'Reporta un problema en menos de un minuto'),
+            (
+              Icons.notifications_active_rounded,
+              'Recibe avisos de cortes en tu zona',
+            ),
+            (Icons.timeline_rounded, 'Sigue el avance de cada reporte'),
+          ];
+
     return Stack(
       children: [
         const Positioned.fill(child: CieloFondo()),
@@ -387,7 +374,7 @@ class _PanelMarca extends StatelessWidget {
                 LogoCuidAgua(tamano: compacto ? 24 : 32, claro: isDark),
                 SizedBox(height: compacto ? 18 : 40),
                 Text(
-                  'Cada gota\ncuenta.',
+                  titulo,
                   style: TextStyle(
                     color: tinta,
                     fontSize: compacto ? 30 : 56,
@@ -400,8 +387,7 @@ class _PanelMarca extends StatelessWidget {
                 ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: compacto ? 210 : 420),
                   child: Text(
-                    'Reporta fugas, consulta cortes de suministro y da '
-                    'seguimiento a los problemas de agua en tu colonia.',
+                    descripcion,
                     style: TextStyle(
                       color: tinta.withValues(alpha: 0.8),
                       fontSize: compacto ? 13.5 : 17,
@@ -412,18 +398,8 @@ class _PanelMarca extends StatelessWidget {
                 ),
                 if (!compacto) ...[
                   const SizedBox(height: 32),
-                  const _Beneficio(
-                    icono: Icons.bolt_rounded,
-                    texto: 'Reporta un problema en menos de un minuto',
-                  ),
-                  const _Beneficio(
-                    icono: Icons.notifications_active_rounded,
-                    texto: 'Recibe avisos de cortes en tu zona',
-                  ),
-                  const _Beneficio(
-                    icono: Icons.timeline_rounded,
-                    texto: 'Sigue el avance de cada reporte',
-                  ),
+                  for (final (icono, texto) in beneficios)
+                    _Beneficio(icono: icono, texto: texto),
                 ],
               ],
             ),

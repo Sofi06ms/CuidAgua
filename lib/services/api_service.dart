@@ -50,6 +50,12 @@ class ApiService {
           rol: RolUsuario.administrador,
         );
       }
+      // Si el correo pertenece a una cuenta creada en la app, se valida
+      // su contraseña; si no, se mantiene el acceso de demostración.
+      final registrada = _MockDb.cuentas[correo.toLowerCase()];
+      if (registrada != null) {
+        return registrada.contrasena == contrasena ? registrada.usuario : null;
+      }
       return Usuario(
         id: 1,
         nombre: 'María González',
@@ -83,6 +89,72 @@ class ApiService {
     } catch (e) {
       debugPrint('Error al iniciar sesión: $e');
       return null;
+    }
+  }
+
+  // ==========================================
+  // 0.1 CREAR CUENTA DE CIUDADANO
+  // ==========================================
+
+  /// Registra un ciudadano y devuelve su usuario ya con sesión iniciada.
+  /// Lanza [RegistroException] con un mensaje listo para mostrar.
+  Future<Usuario> registrarCiudadano({
+    required String nombre,
+    required String correo,
+    required String colonia,
+    required String contrasena,
+  }) async {
+    if (useMockData) {
+      await Future.delayed(const Duration(milliseconds: 800));
+      final clave = correo.toLowerCase();
+      if (clave == _MockDb.adminCorreo ||
+          _MockDb.cuentas.containsKey(clave)) {
+        throw const RegistroException('Ya existe una cuenta con ese correo');
+      }
+      final usuario = Usuario(
+        id: _MockDb._siguienteUsuario++,
+        nombre: nombre,
+        correo: correo,
+        colonia: colonia,
+        rol: RolUsuario.ciudadano,
+      );
+      _MockDb.cuentas[clave] = (usuario: usuario, contrasena: contrasena);
+      return usuario;
+    }
+
+    try {
+      final response = await _client
+          .post(
+            Uri.parse('$baseUrl/auth/registro'),
+            headers: _jsonHeaders,
+            body: jsonEncode({
+              'nombre': nombre,
+              'correo': correo,
+              'colonia': colonia,
+              'contrasena': contrasena,
+              'rol': 'CIUDADANO',
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return Usuario.fromJson(
+          Map<String, dynamic>.from(jsonDecode(response.body) as Map),
+        );
+      }
+      if (response.statusCode == 409) {
+        throw const RegistroException('Ya existe una cuenta con ese correo');
+      }
+      throw RegistroException(
+        'No se pudo crear la cuenta (HTTP ${response.statusCode})',
+      );
+    } on RegistroException {
+      rethrow;
+    } on TimeoutException {
+      throw const RegistroException('El servidor tardó demasiado, intenta de nuevo');
+    } catch (e) {
+      debugPrint('Error al crear cuenta: $e');
+      throw const RegistroException('Sin conexión con el servidor');
     }
   }
 
@@ -283,8 +355,22 @@ class ApiService {
 
 /// Datos simulados en memoria, compartidos por todas las instancias del
 /// servicio para que los cambios del administrador se vean del lado ciudadano.
+/// Error al crear una cuenta, con un mensaje para mostrar al usuario.
+class RegistroException implements Exception {
+  final String mensaje;
+
+  const RegistroException(this.mensaje);
+
+  @override
+  String toString() => mensaje;
+}
+
 class _MockDb {
   static const adminCorreo = 'admin@cuidagua.mx';
+
+  /// Cuentas creadas desde la app (en memoria), indexadas por correo.
+  static final Map<String, ({Usuario usuario, String contrasena})> cuentas = {};
+  static int _siguienteUsuario = 200;
 
   static int _siguienteReporte = 9;
   static int _siguienteAviso = 4;

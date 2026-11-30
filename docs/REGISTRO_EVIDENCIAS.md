@@ -15,6 +15,8 @@
 | [PR #14 — Backend CI con GitHub Actions](https://github.com/Sofi06ms/CuidAgua/pull/14) | Workflow para ejecutar pruebas Maven del backend con Java 21 en PR y pushes a `develop` y `main` | Abierta; workflow actualizado a actions v5 y segunda ejecución exitosa; pendiente de revisión e integración |
 | [Ejecución CI inicial de PR #14](https://github.com/Sofi06ms/CuidAgua/actions/runs/46468410353) | Primera ejecución automática de compilación y pruebas del backend | Exitosa: 39 pruebas, 0 fallos, 0 errores y 0 omitidas |
 | [Segunda ejecución CI de PR #14](https://github.com/Sofi06ms/CuidAgua/actions/runs/46468866917) | Verificación del workflow después de actualizar checkout y setup-java a v5 | Exitosa: 39 pruebas, 0 fallos, 0 errores y 0 omitidas; `BUILD SUCCESS` |
+| [Ruleset `Proteccion-main`](https://github.com/Sofi06ms/CuidAgua/settings/rules/26727348) | Protección de la rama estable: Pull Request, una aprobación, bloqueo de eliminación y force push | Activo y verificado el 30 de noviembre de 2026 |
+| [Ruleset `Proteccion-develop`](https://github.com/Sofi06ms/CuidAgua/settings/rules/28410767) | Protección de la rama de integración: Pull Request, una aprobación, bloqueo de eliminación y force push | Activo y verificado el 30 de noviembre de 2026 |
 
 ## 2. Actividades documentales y de automatización realizadas
 

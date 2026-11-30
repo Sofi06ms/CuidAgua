@@ -9,7 +9,7 @@ El README del proyecto establece una cadencia de Sprints de dos semanas. Las fec
 ## 2. Responsabilidades y límites
 
 - **Scrum Master:** facilita la comprensión y aplicación de Scrum, ayuda a que los eventos sean útiles, identifica impedimentos y promueve la colaboración y la mejora continua. No asigna unilateralmente todo el trabajo ni sustituye a los Developers.
-- **Product Owner:** es responsable de maximizar el valor del producto y de la gestión efectiva del Product Backlog. La documentación actual del repositorio no identifica formalmente quién desempeña este rol; el equipo debe aclararlo.
+- **Product Owner:** es responsable de maximizar el valor del producto y de la gestión efectiva del Product Backlog. **Situación actual (30 de noviembre de 2026): el equipo confirmó que todavía no ha designado a ninguna persona para este rol.** La designación debe acordarse explícitamente entre los integrantes; no se asigna automáticamente al Scrum Master. Mientras no exista Product Owner, la responsabilidad de ordenar y gestionar el Product Backlog permanece sin asignar y debe tratarse como un impedimento organizativo.
 - **Developers:** planifican cómo realizar el trabajo, crean el Increment y mantienen la calidad acordada. Cada integrante responde por la ejecución y comunicación de sus tareas.
 - **Scrum Master / DevOps:** además de facilitar Scrum, mantiene y mejora los procedimientos técnicos de repositorio e infraestructura que están dentro de su responsabilidad. La coordinación Scrum no reemplaza la revisión técnica de quienes conocen cada módulo.
 

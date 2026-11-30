@@ -12,8 +12,8 @@
 | [Issue #10 — Decisiones funcionales](https://github.com/Sofi06ms/CuidAgua/issues/10) | Seguimiento de decisiones funcionales pendientes de la integración | Abierta; requiere decisiones del equipo |
 | [PR #12 — Guía operativa DevOps](https://github.com/Sofi06ms/CuidAgua/pull/12) | Propuesta de guía de entornos Docker y actualización de decisiones técnicas | Abierta; pendiente de revisión e integración |
 | [Issue #13 — Entorno Docker y migraciones](https://github.com/Sofi06ms/CuidAgua/issues/13) | Registro de discrepancias entre Compose raíz y Compose del backend y acuerdos técnicos necesarios | Abierta; requiere acuerdo de responsables técnicos |
-| [PR #14 — Backend CI con GitHub Actions](https://github.com/Sofi06ms/CuidAgua/pull/14) | Workflow para ejecutar pruebas Maven del backend con Java 21 en PR y pushes a `develop` y `main` | Abierta; ejecución inicial exitosa, pendiente de revisión e integración |
-| [Ejecución CI de PR #14](https://github.com/Sofi06ms/CuidAgua/actions/runs/46468410353) | Evidencia automática de compilación y pruebas del backend | Exitosa: 39 pruebas, 0 fallos, 0 errores y 0 omitidas |
+| [PR #14 — Backend CI con GitHub Actions](https://github.com/Sofi06ms/CuidAgua/pull/14) | Workflow para ejecutar pruebas Maven del backend con Java 21 en PR y pushes a `develop` y `main` | Abierta; workflow actualizado a actions v5, pendiente de nueva ejecución y revisión |
+| [Ejecución inicial CI de PR #14](https://github.com/Sofi06ms/CuidAgua/actions/runs/46468410353) | Evidencia automática de compilación y pruebas del backend en el primer commit del workflow | Exitosa: 39 pruebas, 0 fallos, 0 errores y 0 omitidas; corresponde a la versión inicial del workflow |
 
 ## 2. Actividades documentales y de automatización realizadas
 
@@ -25,7 +25,7 @@ A partir de los cambios visibles en las Pull Requests anteriores, se puede acred
 - Una guía operativa para los dos entornos Docker Compose presentes en el repositorio.
 - Una actualización del documento de decisiones técnicas para distinguir configuración observada de funcionalidad probada.
 - Incidencias para hacer visibles decisiones funcionales, acuerdos Scrum y decisiones de infraestructura pendientes.
-- Un workflow de integración continua para el backend, con Java 21 y Maven, ejecutado automáticamente en GitHub Actions.
+- Un workflow de integración continua para el backend, con Java 21 y Maven. Su primera ejecución terminó correctamente con 39 pruebas; después se actualizaron las acciones de checkout y setup-java de v4 a v5, por lo que falta confirmar una nueva ejecución sobre el commit actualizado.
 
 Estas evidencias acreditan preparación y publicación de propuestas en ramas/PR; no acreditan su aprobación, integración ni adopción por el equipo.
 
@@ -41,7 +41,7 @@ Completar cada registro únicamente después de ejecutar la comprobación corres
 | Persistencia después de reinicio | Resultado de prueba controlada antes y después del reinicio | Pendiente de validar con datos de prueba y entorno acordado |
 | Ejecución de migraciones | Logs de Flyway o evidencia del mecanismo que acuerde el equipo | Pendiente de validar |
 | Protección de secretos | Revisión de archivos versionados y confirmación de que secretos no fueron publicados | `.env` local verificado como ignorado; rotación de credencial local expuesta pendiente |
-| Pruebas automatizadas backend | Resultado del workflow de GitHub Actions | Exitosa en PR #14: 39 pruebas unitarias, 0 fallos |
+| Pruebas automatizadas backend | Resultado del workflow de GitHub Actions | Primera ejecución exitosa en PR #14: 39 pruebas unitarias, 0 fallos; nueva ejecución pendiente tras actualizar acciones a v5 |
 | Pruebas de integración backend | Resultado de `mvn verify` con PostgreSQL disponible | Pendiente; el workflow inicial ejecuta `mvn test`, no las pruebas de integración `*IT` |
 | Integración móvil–API | Pruebas de los flujos acordados, con resultados y versiones | Pendiente de validar |
 

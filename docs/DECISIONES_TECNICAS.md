@@ -132,7 +132,7 @@ El repositorio documenta un flujo basado en Git Flow:
 - `feature/*`, `fix/*` y `docs/*`: cambios de funcionalidad, correcciones y documentación.
 - `release/*` y `hotfix/*`: preparación de versiones y correcciones urgentes.
 
-Las contribuciones se proponen mediante Pull Requests conforme a `CONTRIBUTING.md`. La existencia de esta guía no significa que la protección automática de ramas esté habilitada en GitHub.
+Las contribuciones se proponen mediante Pull Requests conforme a `CONTRIBUTING.md`. Al 30 de noviembre de 2026, GitHub tiene activos los rulesets `Proteccion-main` y `Proteccion-develop`: ambos exigen Pull Request y al menos una aprobación, y bloquean la eliminación y los force pushes en sus respectivas ramas.
 
 ## 9. Decisiones y validaciones pendientes
 

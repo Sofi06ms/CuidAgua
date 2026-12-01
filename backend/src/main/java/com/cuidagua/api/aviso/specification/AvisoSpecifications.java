@@ -25,7 +25,9 @@ public final class AvisoSpecifications {
                 condiciones.add(cb.equal(root.get("tipo"), filtro.tipo()));
             }
             if (Boolean.TRUE.equals(filtro.vigentes())) {
-                condiciones.add(cb.greaterThan(root.get("fechaRestablecimiento"), ahora));
+                // Sin fecha de restablecimiento (solo horario en texto): vigente hasta que se elimine.
+                condiciones.add(cb.or(cb.isNull(root.get("fechaRestablecimiento")),
+                        cb.greaterThan(root.get("fechaRestablecimiento"), ahora)));
             } else if (Boolean.FALSE.equals(filtro.vigentes())) {
                 condiciones.add(cb.lessThanOrEqualTo(root.get("fechaRestablecimiento"), ahora));
             }

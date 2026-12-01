@@ -2,6 +2,7 @@ package com.cuidagua.api.reporte.controller;
 
 import com.cuidagua.api.common.dto.ApiResponse;
 import com.cuidagua.api.config.OpenApiConfig;
+import com.cuidagua.api.reporte.dto.ActualizarReporteRequest;
 import com.cuidagua.api.reporte.dto.CambioEstadoRequest;
 import com.cuidagua.api.reporte.dto.HistorialEstadoResponse;
 import com.cuidagua.api.reporte.dto.ReporteFiltro;
@@ -46,7 +47,9 @@ public class ReporteController {
             description = """
                     Cualquier usuario autenticado. El reporte inicia en "pendiente", recibe un folio \
                     (ej. CA-2026-000001) y queda ligado al usuario del token. Categorías: fuga, tuberia_danada, \
-                    falta_suministro, baja_presion, otro. zonaId sale de GET /api/zonas.""")
+                    falta_suministro, baja_presion, agua_turbia, drenaje, otro (también se aceptan en mayúsculas, \
+                    ej. AGUATURBIA, y "tipo" como otro nombre de "categoria"). Indica zonaId (GET /api/zonas) \
+                    o la colonia: coloniaId o colonia por nombre (GET /api/colonias). ubicacion es opcional.""")
     @SecurityRequirement(name = OpenApiConfig.BEARER)
     @PostMapping
     public ResponseEntity<ApiResponse<ReporteResponse>> crear(@Valid @RequestBody ReporteRequest request,
@@ -60,9 +63,9 @@ public class ReporteController {
             description = "Público. Filtros opcionales y combinables. Orden: más recientes primero.")
     @GetMapping
     public ResponseEntity<ApiResponse<List<ReporteResponse>>> listar(
-            @Parameter(description = "pendiente, en_revision, resuelto o rechazado")
+            @Parameter(description = "pendiente, en_revision, en_proceso, resuelto o rechazado")
             @RequestParam(required = false) EstadoReporte estado,
-            @Parameter(description = "fuga, tuberia_danada, falta_suministro, baja_presion u otro")
+            @Parameter(description = "fuga, tuberia_danada, falta_suministro, baja_presion, agua_turbia, drenaje u otro")
             @RequestParam(required = false) CategoriaReporte categoria,
             @Parameter(description = "Id de la zona (GET /api/zonas)")
             @RequestParam(required = false) Integer zonaId) {
@@ -103,8 +106,9 @@ public class ReporteController {
 
     @Operation(summary = "Cambiar el estado de un reporte",
             description = """
-                    Roles ADMIN o PERSONAL. Flujo: pendiente → en_revision | resuelto | rechazado; \
-                    en_revision → resuelto | rechazado. resuelto y rechazado son finales (409). \
+                    Roles ADMIN o PERSONAL. Flujo: pendiente → en_revision | en_proceso | resuelto | rechazado; \
+                    en_revision → en_proceso | resuelto | rechazado; en_proceso → resuelto | rechazado. \
+                    resuelto y rechazado son finales (409). \
                     Al rechazar, la observación es obligatoria. Cada cambio se guarda en historial_estados.""")
     @SecurityRequirement(name = OpenApiConfig.BEARER)
     @PatchMapping("/{id}/estado")
@@ -113,5 +117,20 @@ public class ReporteController {
                                                                       @AuthenticationPrincipal Jwt jwt) {
         ReporteResponse actualizado = reporteService.cambiarEstado(id, request, UsuarioToken.desde(jwt));
         return ResponseEntity.ok(ApiResponse.ok("Estado del reporte actualizado a " + actualizado.estado(), actualizado));
+    }
+
+    @Operation(summary = "Actualizar estado y/o prioridad (panel del administrador)",
+            description = """
+                    Roles ADMIN o PERSONAL. Body: {"estado": "en_proceso", "prioridad": "alta"}; los dos son opcionales \
+                    pero debe venir al menos uno. Si el estado es igual al actual solo se cambia la prioridad. \
+                    El cambio de estado sigue el mismo flujo que PATCH /api/reportes/{id}/estado y se guarda en el \
+                    historial. Prioridades: baja, media, alta.""")
+    @SecurityRequirement(name = OpenApiConfig.BEARER)
+    @PatchMapping("/{id}")
+    public ResponseEntity<ApiResponse<ReporteResponse>> actualizar(@PathVariable Integer id,
+                                                                   @Valid @RequestBody ActualizarReporteRequest request,
+                                                                   @AuthenticationPrincipal Jwt jwt) {
+        ReporteResponse actualizado = reporteService.actualizar(id, request, UsuarioToken.desde(jwt));
+        return ResponseEntity.ok(ApiResponse.ok("Reporte actualizado", actualizado));
     }
 }

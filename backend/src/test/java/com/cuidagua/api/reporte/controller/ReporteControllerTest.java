@@ -9,6 +9,7 @@ import com.cuidagua.api.reporte.dto.ReporteFiltro;
 import com.cuidagua.api.reporte.dto.ReporteResponse;
 import com.cuidagua.api.reporte.entity.CategoriaReporte;
 import com.cuidagua.api.reporte.entity.EstadoReporte;
+import com.cuidagua.api.reporte.entity.PrioridadReporte;
 import com.cuidagua.api.reporte.service.ReporteService;
 import com.cuidagua.api.usuario.dto.UsuarioToken;
 import com.cuidagua.api.usuario.entity.RolUsuario;
@@ -86,7 +87,7 @@ class ReporteControllerTest {
         mockMvc.perform(get("/api/reportes").param("estado", "cerrado"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.exito").value(false))
-                .andExpect(jsonPath("$.errores.estado").value(containsString("pendiente, en_revision, resuelto, rechazado")));
+                .andExpect(jsonPath("$.errores.estado").value(containsString("pendiente, en_revision, en_proceso, resuelto, rechazado")));
     }
 
     @Test
@@ -126,7 +127,7 @@ class ReporteControllerTest {
     void crearReporteInvalidoDevuelve400() throws Exception {
         String invalido = """
                 {
-                  "descripcion": "Corta",
+                  "descripcion": "No",
                   "latitud": 120,
                   "longitud": -200,
                   "evidencias": ["no-es-url", "https://a.com/1.jpg", "https://a.com/2.jpg",
@@ -217,7 +218,7 @@ class ReporteControllerTest {
     }
 
     @Test
-    void cambiarEstadoSinEstadoOConValorAnteriorDevuelve400() throws Exception {
+    void cambiarEstadoSinEstadoOConValorInexistenteDevuelve400() throws Exception {
         mockMvc.perform(patch("/api/reportes/1/estado").contentType(MediaType.APPLICATION_JSON)
                         .content("{}")
                         .with(token("admin1", "ADMIN")))
@@ -225,7 +226,7 @@ class ReporteControllerTest {
                 .andExpect(jsonPath("$.errores.estado").exists());
 
         mockMvc.perform(patch("/api/reportes/1/estado").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"estado\":\"EN_PROCESO\"}")
+                        .content("{\"estado\":\"CERRADO\"}")
                         .with(token("admin1", "ADMIN")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errores.estado").value(containsString("en_revision")));
@@ -267,6 +268,83 @@ class ReporteControllerTest {
     private static ReporteResponse reporte(EstadoReporte estado) {
         return new ReporteResponse(1, "CA-2026-000001", CategoriaReporte.FUGA, "Fuga de agua",
                 new ZonaResponse(2, "Zona Centro"), new BigDecimal("20.1765"), new BigDecimal("-98.0535"),
-                estado, "Nombre ciudadano1", List.of(), LocalDateTime.now(), LocalDateTime.now());
+                estado, "Nombre ciudadano1", List.of(), LocalDateTime.now(), LocalDateTime.now(),
+                1, "Centro", "Calle 5 de Mayo #120", PrioridadReporte.MEDIA, "Nombre ciudadano1",
+                CategoriaReporte.FUGA, "2026-11-30");
+    }
+
+    // ───────────── Formato de la app (pantallas del ciudadano y del administrador) ─────────────
+
+    @Test
+    void crearReporteConElFormatoDeLaAppAceptaTipoEnMayusculasYColonia() throws Exception {
+        String formatoApp = """
+                {
+                  "descripcion": "El agua sale color café por las mañanas",
+                  "ubicacion": "Privada Olivos #8",
+                  "tipo": "AGUATURBIA",
+                  "colonia": "Centro"
+                }
+                """;
+        when(reporteService.crear(any(), eq(CIUDADANO1))).thenReturn(reporte(EstadoReporte.PENDIENTE));
+
+        mockMvc.perform(post("/api/reportes").contentType(MediaType.APPLICATION_JSON).content(formatoApp)
+                        .with(token("ciudadano1", "CIUDADANO")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.datos.colonia").value("Centro"))
+                .andExpect(jsonPath("$.datos.ubicacion").value("Calle 5 de Mayo #120"))
+                .andExpect(jsonPath("$.datos.prioridad").value("media"))
+                .andExpect(jsonPath("$.datos.ciudadano").value("Nombre ciudadano1"))
+                .andExpect(jsonPath("$.datos.tipo").value("fuga"))
+                .andExpect(jsonPath("$.datos.fecha").value("2026-11-30"));
+
+        verify(reporteService).crear(argThat(r -> r.categoria() == CategoriaReporte.AGUA_TURBIA
+                && r.zonaId() == null && "Centro".equals(r.colonia())
+                && "Privada Olivos #8".equals(r.ubicacion())), eq(CIUDADANO1));
+    }
+
+    @Test
+    void crearReporteSinZonaNiColoniaDevuelve400EnZonaId() throws Exception {
+        String sinUbicacion = """
+                {"descripcion": "Fuga frente a la escuela primaria", "tipo": "FUGA"}
+                """;
+
+        mockMvc.perform(post("/api/reportes").contentType(MediaType.APPLICATION_JSON).content(sinUbicacion)
+                        .with(token("ciudadano1", "CIUDADANO")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores.zonaId").exists());
+    }
+
+    @Test
+    void actualizarReporteComoAdminCambiaEstadoYPrioridad() throws Exception {
+        when(reporteService.actualizar(eq(1), any(), any())).thenReturn(reporte(EstadoReporte.EN_PROCESO));
+
+        mockMvc.perform(patch("/api/reportes/1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"estado\": \"EN_PROCESO\", \"prioridad\": \"ALTA\"}")
+                        .with(token("admin1", "ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.datos.estado").value("en_proceso"));
+
+        verify(reporteService).actualizar(eq(1), argThat(r -> r.estado() == EstadoReporte.EN_PROCESO
+                && r.prioridad() == PrioridadReporte.ALTA), any());
+    }
+
+    @Test
+    void actualizarReporteRequiereRolAdminOPersonal() throws Exception {
+        mockMvc.perform(patch("/api/reportes/1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"prioridad\": \"alta\"}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(patch("/api/reportes/1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"prioridad\": \"alta\"}")
+                        .with(token("ciudadano1", "CIUDADANO")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void actualizarReporteConPrioridadDesconocidaDevuelve400() throws Exception {
+        mockMvc.perform(patch("/api/reportes/1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"prioridad\": \"urgente\"}")
+                        .with(token("admin1", "ADMIN")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores.prioridad").value(containsString("baja, media, alta")));
     }
 }

@@ -121,6 +121,10 @@ El realm `cuidagua` se importa al crear el contenedor de Keycloak e incluye:
 | `ciudadano1` | `ciudadano123` | CIUDADANO           | `ciudadano`     |
 | `personal1`  | `personal123`  | PERSONAL, CIUDADANO | `personal`      |
 | `admin1`     | `admin123`     | ADMIN, CIUDADANO    | `administrador` |
+| `maria@correo.mx` (usuario `maria.gonzalez`) | `1234` | CIUDADANO | `ciudadano` |
+| `admin@cuidagua.mx` (usuario `laura.mendez`) | `admin123` | ADMIN, CIUDADANO | `administrador` |
+
+Los dos últimos son los que vienen escritos en la pantalla de inicio de sesión de la app (ciudadano y panel), para que la demo entre directo.
 
 También incluye el cliente confidencial `cuidagua-api` (con cuenta de servicio), que la API usa para crear las cuentas de `POST /api/auth/registro`.
 
@@ -177,20 +181,21 @@ Las dos últimas sirven para conectar la app desde un emulador o un celular; se 
 
 ## 4. Endpoints
 
-Estados, categorías y tipos usan **los mismos valores en minúsculas que la base de datos**, tanto en el JSON como en los filtros.
+Estados, categorías y tipos usan **los mismos valores en minúsculas que la base de datos** en las respuestas. Al **enviarlos** (JSON o filtros) no importan mayúsculas ni guiones bajos: `en_proceso`, `EN_PROCESO` y `enProceso` son lo mismo, así la app puede mandar los valores como los tiene en sus enums.
 
-| Catálogo | Valores |
-|----------|---------|
-| Estado del reporte | `pendiente`, `en_revision`, `resuelto`, `rechazado` |
-| Categoría del reporte | `fuga`, `tuberia_danada`, `falta_suministro`, `baja_presion`, `otro` |
-| Tipo de aviso | `corte`, `restablecimiento`, `mantenimiento`, `baja_presion` |
+| Catálogo | Valores | También se acepta |
+|----------|---------|-------------------|
+| Estado del reporte | `pendiente`, `en_revision`, `en_proceso`, `resuelto`, `rechazado` | |
+| Categoría del reporte | `fuga`, `tuberia_danada`, `falta_suministro`, `baja_presion`, `agua_turbia`, `drenaje`, `otro` | `sin_suministro` / `SINSUMINISTRO` = `falta_suministro` |
+| Prioridad del reporte | `baja`, `media`, `alta` | |
+| Tipo de aviso | `corte`, `restablecimiento`, `mantenimiento`, `baja_presion` | `restablecido` = `restablecimiento` |
 
 ### Autenticación (`/api/auth`)
 
 | Método | Ruta                 | Acceso  | Descripción |
 |--------|----------------------|---------|-------------|
 | POST   | `/api/auth/login`    | Público | Inicia sesión con `correo` (o nombre de usuario) y `contrasena`. Devuelve los tokens y el usuario con su `rol`. 401 si son incorrectos. |
-| POST   | `/api/auth/registro` | Público | Crea la cuenta de un **ciudadano** en Keycloak (`nombre`, `apellidos`, `correo`, `contrasena` de 8 a 64 caracteres) y devuelve la sesión ya iniciada. 409 si el correo ya existe. |
+| POST   | `/api/auth/registro` | Público | Crea la cuenta de un **ciudadano** en Keycloak (`nombre`, `correo`, `contrasena` de 6 a 64 caracteres; opcionales `apellidos` y `colonia` o `coloniaId`) y devuelve la sesión ya iniciada. Si no vienen `apellidos`, se toman del nombre completo (`"María González"` → nombre `María`, apellidos `González`); con una sola palabra responde 400. 409 si el correo ya existe. |
 | POST   | `/api/auth/refresh`  | Público | Recibe `refreshToken` y devuelve tokens nuevos sin pedir la contraseña. 401 si ya venció. |
 
 ```http
@@ -210,7 +215,8 @@ Content-Type: application/json
     "expiraEn": 1800,
     "refreshToken": "eyJhbGciOi...",
     "refreshExpiraEn": 1800,
-    "usuario": { "id": 1, "nombre": "Carla Ciudadana", "correo": "ciudadano1@cuidagua.local", "rol": "ciudadano" }
+    "usuario": { "id": 1, "nombre": "Carla Ciudadana", "correo": "ciudadano1@cuidagua.local", "rol": "ciudadano",
+                 "coloniaId": null, "colonia": null }
   }
 }
 ```
@@ -225,6 +231,14 @@ Content-Type: application/json
 | Método | Ruta         | Acceso  | Descripción |
 |--------|--------------|---------|-------------|
 | GET    | `/api/zonas` | Público | Lista las zonas (`id`, `nombre`). El `id` se usa como `zonaId` al crear y filtrar. |
+
+### Colonias (`/api/colonias`)
+
+| Método | Ruta            | Acceso  | Descripción |
+|--------|-----------------|---------|-------------|
+| GET    | `/api/colonias` | Público | Lista las colonias (`id`, `nombre`, `zona`). Filtro opcional `?zonaId=1`. |
+
+Colonias iniciales (V3): **Centro** (Zona Centro), **Las Flores** y **Del Valle** (Zona Norte), **San Rafael** y **Jardines** (Zona Sur). Se usan al crear reportes, avisos y cuentas; se pueden mandar por `id` (`coloniaId`) o por nombre (`colonia`).
 
 ### Usuarios (`/api/usuarios`)
 
@@ -252,6 +266,7 @@ Sin token responde **401**. La app lo puede llamar justo después de iniciar ses
 | GET    | `/api/reportes/mios`           | Token (cualquier usuario)       | Reportes creados por el usuario del token. |
 | GET    | `/api/reportes/{id}/historial` | Token (cualquier usuario)       | Cambios de estado del reporte, del más antiguo al más reciente. |
 | PATCH  | `/api/reportes/{id}/estado`    | Token con rol **ADMIN** o **PERSONAL** | Cambia el estado y lo guarda en `historial_estados`. |
+| PATCH  | `/api/reportes/{id}`           | Token con rol **ADMIN** o **PERSONAL** | Cambia el **estado y/o la prioridad** (panel del administrador). Ver abajo. |
 | GET    | `/api/reportes/resumen`        | Token con rol **ADMIN** o **PERSONAL** | Conteos por estado y por categoría para el panel. |
 
 **Filtros de `GET /api/reportes`** (opcionales y combinables):
@@ -303,14 +318,26 @@ Un valor desconocido en un filtro responde 400 con la lista de valores permitido
 
 | Campo         | Tipo    | Obligatorio | Reglas |
 |---------------|---------|-------------|--------|
-| `categoria`   | texto   | Sí | valor del catálogo de categorías |
-| `descripcion` | texto   | Sí | 10 a 500 caracteres |
-| `zonaId`      | número  | Sí | id existente de `GET /api/zonas` (si no existe: 400) |
+| `categoria`   | texto   | Sí | valor del catálogo de categorías. También se acepta con el nombre **`tipo`** |
+| `descripcion` | texto   | Sí | 3 a 500 caracteres |
+| `zonaId`      | número  | Sí, si no viene la colonia | id existente de `GET /api/zonas` (si no existe: 400) |
+| `coloniaId`   | número  | No | id de `GET /api/colonias`. Si viene la colonia, la zona es la de la colonia |
+| `colonia`     | texto   | No | nombre de la colonia (ej. `"Centro"`), si no se manda `coloniaId` |
+| `ubicacion`   | texto   | No | dirección escrita (ej. `"Calle 5 de Mayo #120"`), máx. 255 caracteres |
 | `latitud`     | número  | No | entre -90 y 90, hasta 8 decimales; se envía junto con `longitud` |
 | `longitud`    | número  | No | entre -180 y 180, hasta 8 decimales; se envía junto con `latitud` |
 | `evidencias`  | lista de textos | No | máx. 5 URLs válidas de hasta 255 caracteres (tabla `evidencias`) |
 
-El servidor asigna el **folio** (`CA-<año>-<consecutivo>`, ej. `CA-2026-000001`), el estado `pendiente`, las fechas y el usuario del token. También guarda la primera fila del historial (`null → pendiente`). Los textos se guardan sin espacios al inicio ni al final.
+El servidor asigna el **folio** (`CA-<año>-<consecutivo>`, ej. `CA-2026-000001`), el estado `pendiente`, la prioridad `media`, las fechas y el usuario del token.
+
+Ejemplo con el formato de la app del ciudadano:
+
+```json
+{ "descripcion": "El agua sale color café por las mañanas", "ubicacion": "Privada Olivos #8",
+  "tipo": "AGUATURBIA", "colonia": "Centro" }
+```
+
+Además de los campos de siempre, cada reporte en las respuestas trae: `coloniaId`, `colonia` (nombre), `ubicacion`, `prioridad`, `ciudadano` (= `usuario`), `tipo` (= `categoria`) y `fecha` (día de creación, `yyyy-MM-dd`). También guarda la primera fila del historial (`null → pendiente`). Los textos se guardan sin espacios al inicio ni al final.
 
 ### Cambio de estado: `PATCH /api/reportes/{id}/estado`
 
@@ -326,13 +353,26 @@ El servidor asigna el **folio** (`CA-<año>-<consecutivo>`, ej. `CA-2026-000001`
 Flujo permitido:
 
 ```
-pendiente ──► en_revision ──► resuelto
-    │              │
-    ├──► resuelto  └──► rechazado
-    └──► rechazado
+pendiente   ──► en_revision | en_proceso | resuelto | rechazado
+en_revision ──► en_proceso | resuelto | rechazado
+en_proceso  ──► resuelto | rechazado
 ```
 
 `resuelto` y `rechazado` son finales. Una transición no permitida (o al mismo estado) responde **409**. Cada cambio válido actualiza `reportes.estado` y `fecha_actualizacion` y agrega una fila a `historial_estados` con el estado anterior, el nuevo, la observación y el responsable.
+
+### Panel del administrador: `PATCH /api/reportes/{id}`
+
+```json
+{ "estado": "en_proceso", "prioridad": "alta" }
+```
+
+| Campo         | Obligatorio | Reglas |
+|---------------|-------------|--------|
+| `estado`      | No | nuevo estado; sigue el mismo flujo que `/estado` y se guarda en el historial |
+| `prioridad`   | No | `baja`, `media` o `alta` |
+| `observacion` | No | máx. 500 caracteres (obligatoria solo al pasar a `rechazado`) |
+
+Debe venir al menos `estado` o `prioridad` (si no: 400). Si el `estado` es igual al actual **no** da 409: solo cambia la prioridad. Así el panel puede mandar siempre los dos campos.
 
 ### Respuesta de `GET /api/reportes/{id}/historial`
 
@@ -367,18 +407,30 @@ pendiente ──► en_revision ──► resuelto
 
 | Campo                   | Tipo   | Obligatorio | Reglas |
 |-------------------------|--------|-------------|--------|
-| `titulo`                | texto  | Sí | 5 a 150 caracteres |
-| `mensaje`               | texto  | Sí | 10 a 1000 caracteres |
-| `zonaId`                | número | No | id de `GET /api/zonas`; sin `zonaId` el aviso es **general** (toda la ciudad) |
+| `titulo`                | texto  | Sí | 3 a 150 caracteres |
+| `mensaje`               | texto  | Sí | 5 a 1000 caracteres. También se acepta con el nombre **`detalle`** |
+| `zonaId`                | número | No | id de `GET /api/zonas`; sin zona ni colonia el aviso es **general** (toda la ciudad) |
+| `coloniaId`             | número | No | id de `GET /api/colonias`. Si viene la colonia, la zona es la de la colonia |
+| `colonia`               | texto  | No | nombre de la colonia; también con el nombre **`coloniaAfectada`** |
 | `tipo`                  | texto  | Sí | valor del catálogo de tipos de aviso |
+| `horario`               | texto  | No | horario escrito a mano (ej. `"Jue 20 nov · 08:00 – 14:00"`), máx. 100 caracteres |
 | `fechaInicio`           | fecha  | No | debe ser anterior a `fechaRestablecimiento` |
-| `fechaRestablecimiento` | fecha  | Sí | debe estar en el futuro |
+| `fechaRestablecimiento` | fecha  | Sí, si no viene `horario` | debe estar en el futuro. Sin fecha, el aviso está vigente hasta que se elimine |
+
+Ejemplo con el formato del panel del administrador:
+
+```json
+{ "titulo": "Corte programado", "detalle": "Sustitución de válvula en la red principal.",
+  "coloniaAfectada": "Centro", "tipo": "CORTE", "horario": "Jue 20 nov · 08:00 – 14:00" }
+```
+
+Además de los campos de siempre, cada aviso en las respuestas trae: `coloniaId`, `colonia` (nombre), `detalle` (= `mensaje`) y `coloniaAfectada` (la colonia; si no hay, la zona; si no hay, `"General"`).
 
 Las fechas usan el formato `yyyy-MM-ddTHH:mm:ss` (ej. `2026-11-20T08:00:00`), en hora del centro de México (`TZ=America/Mexico_City`).
 
 ### Campo `horario` en las respuestas de avisos
 
-Cada aviso incluye `horario`, un texto en español listo para mostrar en la app. Se calcula con `fechaInicio` y `fechaRestablecimiento` cada vez que se responde, así que no se guarda en la base de datos ni se envía al crear o editar un aviso.
+Cada aviso incluye `horario`, un texto en español listo para mostrar en la app. Si el administrador escribió el horario al publicar, se devuelve tal cual. Si no, se calcula con `fechaInicio` y `fechaRestablecimiento` cada vez que se responde:
 
 | `fechaInicio` | `fechaRestablecimiento` | `horario` |
 |---------------|-------------------------|-----------|
@@ -461,7 +513,7 @@ Todas las respuestas tienen la misma forma, para que Flutter las procese igual:
   "mensaje": "Los datos enviados no son válidos",
   "errores": {
     "categoria": "La categoría es obligatoria",
-    "descripcion": "La descripción debe tener entre 10 y 500 caracteres",
+    "descripcion": "La descripción debe tener entre 3 y 500 caracteres",
     "zonaId": "La zona es obligatoria",
     "latitud": "La latitud debe estar entre -90 y 90"
   }
@@ -591,8 +643,11 @@ Para los otros tokens usa `username=personal1` / `password=personal123` o `usern
 |---------|-----------|
 | `V1__esquema_base_de_datos.sql` | Script oficial del rol de base de datos **sin cambios**: tablas `usuarios`, `zonas`, `reportes`, `evidencias`, `historial_estados`, `asignaciones` y `avisos`, sus índices y el catálogo de zonas (Zona Norte, Zona Centro, Zona Sur). No incluye los datos de prueba con `credencial_hash` ni los registros que dependen de ellos. |
 | `V2__ajustes_api.sql` | Ajustes acordados: `usuarios.keycloak_id`; en `avisos`, las columnas `tipo`, `fecha_inicio`, `fecha_restablecimiento`, `creado_por_id` y `fecha_actualizacion`; restricciones CHECK de estados, categorías, tipos y coordenadas; la secuencia `folio_reportes_seq`; índices para los filtros. |
+| `V3__datos_pantallas_app.sql` | Lo que piden las pantallas de la app: tabla **`colonias`** (con las 5 colonias iniciales, cada una ligada a su zona); `usuarios.colonia_id`; en `reportes`, las columnas `colonia_id`, `ubicacion` y `prioridad` (`baja`/`media`/`alta`, por defecto `media`); estado `en_proceso`; categorías `agua_turbia` y `drenaje`; en `avisos`, las columnas `colonia_id` y `horario`, y `fecha_restablecimiento` pasa a ser opcional. |
 
-**No modifiques una migración que ya se ejecutó.** Para cambios nuevos crea `V3__descripcion.sql`, `V4__...` y avisa al rol de base de datos para que su script se mantenga igual al backend.
+**No modifiques una migración que ya se ejecutó.** Para cambios nuevos crea `V4__descripcion.sql`, `V5__...` y avisa al rol de base de datos para que su script se mantenga igual al backend.
+
+**Para el rol de base de datos:** el script `database/cuidagua_db.sql` debe quedar igual a V1 + V2 + V3. Los cambios de V3 están explicados con comentarios dentro del archivo.
 
 ### Usuarios y Keycloak
 
@@ -713,6 +768,8 @@ Para apagar todo: `Ctrl+C` y luego `docker compose down`. Los datos de PostgreSQ
 | `ciudadano1` | `ciudadano123` | `ciudadano`     | Crear reportes, ver los suyos |
 | `personal1`  | `personal123`  | `personal`      | Lo anterior + cambiar el estado de los reportes y ver el resumen |
 | `admin1`     | `admin123`     | `administrador` | Lo anterior + publicar, editar y eliminar avisos |
+| `maria@correo.mx` | `1234` | `ciudadano` | Usuario de demo de la app del ciudadano |
+| `admin@cuidagua.mx` | `admin123` | `administrador` | Usuario de demo del panel web |
 
 También se puede iniciar sesión con el correo (`ciudadano1@cuidagua.local`, etc.) en lugar del usuario.
 
@@ -847,7 +904,7 @@ Flujo recomendado:
 
 - Todas tienen la forma `{ "exito", "mensaje", "datos" }`. Las listas vienen en `datos`, no en la raíz: `jsonDecode(body)['datos'] as List`.
 - Una lista vacía responde **200** con `"datos": []`, no 404.
-- Los catálogos van en minúsculas con guion bajo (`en_revision`, `falta_suministro`, `baja_presion`). La tabla de valores está en la [sección 4](#4-endpoints).
-- Las zonas salen de `GET /api/zonas`. Usa su `id` como `zonaId` al crear reportes y avisos.
+- Los catálogos llegan en minúsculas con guion bajo (`en_revision`, `agua_turbia`, `baja_presion`). Al enviarlos se aceptan también en mayúsculas y sin guion bajo (`AGUATURBIA`, `EN_PROCESO`). La tabla de valores está en la [sección 4](#4-endpoints).
+- Las zonas salen de `GET /api/zonas` y las colonias de `GET /api/colonias`. Al crear reportes y avisos puedes mandar la colonia por nombre (`"colonia": "Centro"`).
 - Los avisos traen `horario` listo para mostrar (ej. `"Del 25 nov 08:00 al 25 nov 18:00"`).
 - Códigos que conviene manejar: 400 (datos inválidos, con `errores` por campo), 401 (falta el token o venció), 403 (sin permiso), 404 (no existe) y 409 (cambio de estado no permitido).

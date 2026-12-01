@@ -7,9 +7,13 @@ import com.cuidagua.api.auth.dto.SesionResponse;
 import com.cuidagua.api.auth.keycloak.KeycloakClient;
 import com.cuidagua.api.auth.keycloak.NuevoUsuarioKeycloak;
 import com.cuidagua.api.auth.keycloak.TokenKeycloak;
+import com.cuidagua.api.colonia.entity.Colonia;
+import com.cuidagua.api.colonia.service.ColoniaService;
+import com.cuidagua.api.common.exception.ReglaNegocioException;
 import com.cuidagua.api.common.exception.ServicioNoDisponibleException;
 import com.cuidagua.api.usuario.dto.UsuarioResponse;
 import com.cuidagua.api.usuario.dto.UsuarioToken;
+import com.cuidagua.api.usuario.entity.Usuario;
 import com.cuidagua.api.usuario.service.UsuarioService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,30 +40,54 @@ public class AuthService {
     private final KeycloakClient keycloak;
     private final JwtDecoder jwtDecoder;
     private final UsuarioService usuarioService;
+    private final ColoniaService coloniaService;
 
-    public AuthService(KeycloakClient keycloak, JwtDecoder jwtDecoder, UsuarioService usuarioService) {
+    public AuthService(KeycloakClient keycloak, JwtDecoder jwtDecoder, UsuarioService usuarioService,
+                       ColoniaService coloniaService) {
         this.keycloak = keycloak;
         this.jwtDecoder = jwtDecoder;
         this.usuarioService = usuarioService;
+        this.coloniaService = coloniaService;
     }
 
     public SesionResponse iniciarSesion(LoginRequest request) {
         TokenKeycloak token = keycloak.iniciarSesion(request.correo().trim(), request.contrasena());
-        return sesion(token);
+        return sesion(token, null);
     }
 
     public SesionResponse registrar(RegistroRequest request) {
-        keycloak.crearUsuario(new NuevoUsuarioKeycloak(request.nombre(), request.apellidos(),
+        // Se valida todo antes de crear la cuenta en Keycloak.
+        Colonia colonia = coloniaService.buscarParaSolicitud(request.coloniaId(), request.colonia(),
+                request.coloniaId() != null ? "coloniaId" : "colonia");
+        String[] nombreYApellidos = separarNombre(request.nombre(), request.apellidos());
+
+        keycloak.crearUsuario(new NuevoUsuarioKeycloak(nombreYApellidos[0], nombreYApellidos[1],
                 request.correo(), request.contrasena()), ROL_REGISTRO);
         TokenKeycloak token = keycloak.iniciarSesion(request.correo().trim(), request.contrasena());
-        return sesion(token);
+        return sesion(token, colonia);
     }
 
     public SesionResponse renovar(RefreshRequest request) {
-        return sesion(keycloak.renovar(request.refreshToken().trim()));
+        return sesion(keycloak.renovar(request.refreshToken().trim()), null);
     }
 
-    private SesionResponse sesion(TokenKeycloak token) {
+    /**
+     * Nombre y apellidos para Keycloak. Si no vienen apellidos, se separa el nombre completo:
+     * la primera palabra es el nombre y el resto los apellidos ("María González López" → "María", "González López").
+     */
+    static String[] separarNombre(String nombre, String apellidos) {
+        String limpio = nombre.trim().replaceAll("\\s+", " ");
+        if (apellidos != null && !apellidos.isBlank()) {
+            return new String[]{limpio, apellidos.trim().replaceAll("\\s+", " ")};
+        }
+        String[] partes = limpio.split(" ", 2);
+        if (partes.length < 2) {
+            throw new ReglaNegocioException("nombre", "Escribe tu nombre completo (nombre y al menos un apellido)");
+        }
+        return partes;
+    }
+
+    private SesionResponse sesion(TokenKeycloak token, Colonia colonia) {
         Jwt jwt;
         try {
             jwt = jwtDecoder.decode(token.accessToken());
@@ -69,7 +97,11 @@ public class AuthService {
                     + "KEYCLOAK_URL + /realms/<realm>. Detalle: {}", ex.getMessage());
             throw new ServicioNoDisponibleException("El servicio de inicio de sesión no está disponible", ex);
         }
-        UsuarioResponse usuario = UsuarioResponse.desde(usuarioService.sincronizar(UsuarioToken.desde(jwt)));
+        Usuario sincronizado = usuarioService.sincronizar(UsuarioToken.desde(jwt));
+        if (colonia != null) {
+            sincronizado = usuarioService.asignarColonia(sincronizado, colonia);
+        }
+        UsuarioResponse usuario = UsuarioResponse.desde(sincronizado);
         return new SesionResponse(token.accessToken(), "Bearer", token.expiresIn(),
                 token.refreshToken(), token.refreshExpiresIn(), usuario);
     }

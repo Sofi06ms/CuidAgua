@@ -6,6 +6,7 @@ import com.cuidagua.api.auth.dto.SesionResponse;
 import com.cuidagua.api.auth.keycloak.KeycloakClient;
 import com.cuidagua.api.auth.keycloak.NuevoUsuarioKeycloak;
 import com.cuidagua.api.auth.keycloak.TokenKeycloak;
+import com.cuidagua.api.common.exception.ConflictoException;
 import com.cuidagua.api.common.exception.ServicioNoDisponibleException;
 import com.cuidagua.api.usuario.dto.UsuarioToken;
 import com.cuidagua.api.usuario.entity.RolUsuario;
@@ -113,5 +114,19 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.iniciarSesion(new LoginRequest("ciudadano1", "ciudadano123")))
                 .isInstanceOf(ServicioNoDisponibleException.class);
         verifyNoInteractions(usuarioService);
+    }
+
+    @Test
+    void siElRegistroNoTerminaSeEliminaLaCuentaCreada() {
+        when(keycloak.crearUsuario(any(NuevoUsuarioKeycloak.class), eq("CIUDADANO"))).thenReturn("cuenta-nueva");
+        when(keycloak.iniciarSesion("maria@correo.com", "secreta123")).thenReturn(TOKEN);
+        when(jwtDecoder.decode("acceso")).thenReturn(jwt());
+        when(usuarioService.sincronizar(any(UsuarioToken.class)))
+                .thenThrow(new ConflictoException("correo", "El correo ya está registrado con otra cuenta"));
+
+        assertThatThrownBy(() -> authService.registrar(
+                new RegistroRequest("María", "González", "maria@correo.com", "secreta123")))
+                .isInstanceOf(ConflictoException.class);
+        verify(keycloak).eliminarCuentaIncompleta("cuenta-nueva");
     }
 }

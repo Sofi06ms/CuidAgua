@@ -43,8 +43,12 @@ class KeycloakClientTest {
         servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         servidor.createContext("/", this::responder);
         servidor.start();
-        cliente = new KeycloakClient("http://127.0.0.1:" + servidor.getAddress().getPort() + "/",
-                "cuidagua", "cuidagua-app", "cuidagua-api", "secreto");
+        cliente = clienteConSecret("secreto", false);
+    }
+
+    private KeycloakClient clienteConSecret(String secret, boolean secretDesarrolloPermitido) {
+        return new KeycloakClient("http://127.0.0.1:" + servidor.getAddress().getPort() + "/",
+                "cuidagua", "cuidagua-app", "cuidagua-api", secret, secretDesarrolloPermitido);
     }
 
     @AfterEach
@@ -137,6 +141,7 @@ class KeycloakClientTest {
                 "client_secret=secreto");
         assertThat(recibidas.get(1)).startsWith("POST /admin/realms/cuidagua/users ")
                 .contains("\"username\":\"maria@correo.com\"", "\"email\":\"maria@correo.com\"",
+                        "\"emailVerified\":false",
                         "\"firstName\":\"María\"", "\"lastName\":\"González\"", "\"value\":\"secreta123\"");
         assertThat(recibidas.get(3)).startsWith("POST /admin/realms/cuidagua/users/abc-123/role-mappings/realm")
                 .contains("\"name\":\"CIUDADANO\"");
@@ -162,5 +167,72 @@ class KeycloakClientTest {
                 new NuevoUsuarioKeycloak("María", "González", "maria@correo.com", "secreta123"), "CIUDADANO"))
                 .isInstanceOf(ServicioNoDisponibleException.class)
                 .hasMessage("El registro de cuentas no está disponible");
+    }
+
+    @Test
+    void siNoSePuedeAsignarElRolSeEliminaLaCuentaYElRegistroFalla() {
+        respuestas.put(TOKEN, new Respuesta(200, TOKEN_JSON, null));
+        respuestas.put("POST /admin/realms/cuidagua/users", new Respuesta(201, "",
+                "http://keycloak/admin/realms/cuidagua/users/abc-123"));
+        respuestas.put("GET /admin/realms/cuidagua/roles/CIUDADANO", new Respuesta(403, "{}", null));
+        respuestas.put("DELETE /admin/realms/cuidagua/users/abc-123", new Respuesta(204, "", null));
+
+        assertThatThrownBy(() -> cliente.crearUsuario(
+                new NuevoUsuarioKeycloak("María", "González", "maria@correo.com", "secreta123"), "CIUDADANO"))
+                .isInstanceOf(ServicioNoDisponibleException.class)
+                .hasMessage(KeycloakClient.MSG_REGISTRO_INCOMPLETO);
+        assertThat(recibidas).anyMatch(r -> r.startsWith("DELETE /admin/realms/cuidagua/users/abc-123"));
+    }
+
+    @Test
+    void siFallaElRolYTampocoSePuedeEliminarLaCuentaElRegistroFallaIgual() {
+        respuestas.put(TOKEN, new Respuesta(200, TOKEN_JSON, null));
+        respuestas.put("POST /admin/realms/cuidagua/users", new Respuesta(201, "",
+                "http://keycloak/admin/realms/cuidagua/users/abc-123"));
+        respuestas.put("GET /admin/realms/cuidagua/roles/CIUDADANO", new Respuesta(200,
+                "{\"id\":\"rol-1\",\"name\":\"CIUDADANO\"}", null));
+        respuestas.put("POST /admin/realms/cuidagua/users/abc-123/role-mappings/realm", new Respuesta(500, "{}", null));
+        respuestas.put("DELETE /admin/realms/cuidagua/users/abc-123", new Respuesta(500, "{}", null));
+
+        assertThatThrownBy(() -> cliente.crearUsuario(
+                new NuevoUsuarioKeycloak("María", "González", "maria@correo.com", "secreta123"), "CIUDADANO"))
+                .isInstanceOf(ServicioNoDisponibleException.class)
+                .hasMessage(KeycloakClient.MSG_REGISTRO_INCOMPLETO);
+    }
+
+    @Test
+    void existeUsuarioDistingueCuentaBorradaDeCuentaActiva() {
+        respuestas.put(TOKEN, new Respuesta(200, TOKEN_JSON, null));
+        respuestas.put("GET /admin/realms/cuidagua/users/activa", new Respuesta(200, "{\"id\":\"activa\"}", null));
+        respuestas.put("GET /admin/realms/cuidagua/users/borrada", new Respuesta(404, "{}", null));
+
+        assertThat(cliente.existeUsuario("activa")).isTrue();
+        assertThat(cliente.existeUsuario("borrada")).isFalse();
+    }
+
+    @Test
+    void siNoSePuedeComprobarLaCuentaSeAsumeQueExiste() {
+        respuestas.put(TOKEN, new Respuesta(500, "{}", null));
+
+        assertThat(cliente.existeUsuario("cualquiera")).isTrue();
+    }
+
+    @Test
+    void sinSecretElRegistroNoEstaDisponibleYNoSeLlamaAKeycloak() {
+        KeycloakClient sinSecret = clienteConSecret("", false);
+
+        assertThatThrownBy(() -> sinSecret.crearUsuario(
+                new NuevoUsuarioKeycloak("María", "González", "maria@correo.com", "secreta123"), "CIUDADANO"))
+                .isInstanceOf(ServicioNoDisponibleException.class)
+                .hasMessage(KeycloakClient.MSG_REGISTRO_NO_DISPONIBLE);
+        assertThat(recibidas).isEmpty();
+    }
+
+    @Test
+    void elSecretDeDesarrolloSoloSeAceptaSiSePermiteExplicitamente() {
+        assertThatThrownBy(() -> clienteConSecret(KeycloakClient.SECRET_DESARROLLO, false))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(clienteConSecret(KeycloakClient.SECRET_DESARROLLO, true)).isNotNull();
     }
 }

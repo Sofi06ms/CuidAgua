@@ -160,7 +160,23 @@ curl http://localhost:8080/actuator/health
 | `mvn test`   | Pruebas de controladores, validaciones, seguridad y unitarias (`*Test.java`) | Nada (sin BD ni Keycloak) |
 | `mvn verify` | Lo anterior + pruebas de integración API ↔ PostgreSQL (`*IT.java`) | PostgreSQL en marcha |
 
-Las pruebas de integración recorren controlador → servicio → repositorio → PostgreSQL con las migraciones reales. Usan el esquema **`pruebas`** de la base `cuidagua`, que **se vacía y se vuelve a migrar en cada ejecución**, así que no tocan los datos de desarrollo del esquema `public`. Solo se simula el token de Keycloak. Para usar otra base, define `DB_URL_TEST`.
+Las pruebas de integración son dos:
+
+- **`ApiPostgresIT`**: recorre controlador → servicio → repositorio → PostgreSQL con las migraciones reales (reportes, avisos, colonias, prioridad, estados, horario, historial). Usa el esquema **`pruebas`**, que **se vacía y se vuelve a migrar en cada ejecución**. Solo se simula el token de Keycloak. Para usar otra base, define `DB_URL_TEST`.
+- **`MigracionesIT`**: prueba las migraciones de Flyway en dos casos, con esquemas propios (`migracion_vacia` y `migracion_existente`): **desde una base vacía** (V1 → V2 → V3) y **sobre una base que ya tenía V1 y V2 con datos** (aplica V3 sin perder información). Revisa tablas, columnas, restricciones, índices y el catálogo de colonias. Para usar otra base, define `DB_URL_MIGRACIONES`.
+
+Ninguna toca los datos de desarrollo del esquema `public`.
+
+Con el backend levantado con Docker (`docker compose up`), se pueden correr sin instalar Maven, desde la carpeta `backend`:
+
+```bash
+docker run --rm -v "${PWD}:/app" -v cuidagua-m2:/root/.m2 -w /app \
+  -e DB_URL_TEST="jdbc:postgresql://host.docker.internal:5432/cuidagua?currentSchema=pruebas" \
+  -e DB_URL_MIGRACIONES="jdbc:postgresql://host.docker.internal:5432/cuidagua" \
+  maven:3.9-eclipse-temurin-21 mvn -B verify
+```
+
+(En PowerShell, escribe el comando en una sola línea, sin las `\`.)
 
 > Si después de borrar o renombrar una migración aparece *"Found more than one migration with version 1"*, quedan archivos viejos en `target/`: ejecuta `mvn clean verify` (o borra la carpeta `target`).
 
@@ -658,7 +674,12 @@ Para los otros tokens usa `username=personal1` / `password=personal123` o `usern
 
 **No modifiques una migración que ya se ejecutó.** Para cambios nuevos crea `V4__descripcion.sql`, `V5__...` y avisa al rol de base de datos para que su script se mantenga igual al backend.
 
-**Para el rol de base de datos:** el script `database/cuidagua_db.sql` debe quedar igual a V1 + V2 + V3. Los cambios de V3 están explicados con comentarios dentro del archivo.
+#### Una sola fuente de verdad del esquema
+
+- **El esquema oficial son las migraciones de Flyway** de esta carpeta. La API las aplica sola al arrancar (`spring.flyway.enabled: true`) y Hibernate solo **valida** que las tablas coincidan (`ddl-auto: validate`).
+- Cada cambio de esquema es una **migración nueva** (`V4__...`), que debe funcionar sobre una base que ya tiene las anteriores, sin pedir que se borren volúmenes. `MigracionesIT` lo comprueba.
+- `database/cuidagua_db.sql` (raíz del repositorio) **no lo usa la API** ni el Compose del backend. Si el equipo lo conserva para instalaciones sin Flyway, lo mantiene el rol de base de datos y debe equivaler a V1 + V2 + V3 (sin la tabla `flyway_schema_history`). Para evitar que se separen: primero se crea la migración en el backend y después se actualiza el script en el mismo Sprint, nunca al revés.
+- No se debe importar ese script sobre una base que ya administra Flyway.
 
 ### Usuarios y Keycloak
 

@@ -39,6 +39,14 @@ public class KeycloakClient {
     private static final Logger log = LoggerFactory.getLogger(KeycloakClient.class);
 
     static final String MSG_NO_DISPONIBLE = "El servicio de inicio de sesión no está disponible";
+    static final String MSG_REGISTRO_INCOMPLETO = "No se pudo completar el registro. Intenta de nuevo en unos minutos";
+    static final String MSG_REGISTRO_NO_DISPONIBLE = "El registro de cuentas no está disponible";
+
+    /**
+     * Secret de desarrollo del cliente cuidagua-api (viene en keycloak/realm-cuidagua.json y en el Compose local).
+     * Fuera de la PC de desarrollo la API se niega a arrancar con él (ver el constructor).
+     */
+    static final String SECRET_DESARROLLO = "cuidagua-api-secret-dev";
 
     private final RestClient http;
     private final String realm;
@@ -50,7 +58,16 @@ public class KeycloakClient {
                           @Value("${cuidagua.keycloak.realm}") String realm,
                           @Value("${cuidagua.keycloak.app-client-id}") String appClientId,
                           @Value("${cuidagua.keycloak.admin-client-id}") String adminClientId,
-                          @Value("${cuidagua.keycloak.admin-client-secret}") String adminClientSecret) {
+                          @Value("${cuidagua.keycloak.admin-client-secret:}") String adminClientSecret,
+                          @Value("${cuidagua.keycloak.secret-desarrollo-permitido:true}") boolean secretDesarrolloPermitido) {
+        if (SECRET_DESARROLLO.equals(adminClientSecret)) {
+            if (!secretDesarrolloPermitido) {
+                throw new IllegalStateException("KEYCLOAK_ADMIN_CLIENT_SECRET tiene el valor de desarrollo. "
+                        + "Fuera de la PC usa un secret propio (créalo en Keycloak, cliente cuidagua-api).");
+            }
+            log.warn("Se usa el secret de DESARROLLO del cliente {}. Solo es válido en tu PC (docker compose local).",
+                    adminClientId);
+        }
         SimpleClientHttpRequestFactory tiempos = new SimpleClientHttpRequestFactory();
         tiempos.setConnectTimeout(Duration.ofSeconds(5));
         tiempos.setReadTimeout(Duration.ofSeconds(10));
@@ -113,11 +130,16 @@ public class KeycloakClient {
     }
 
     /**
-     * Crea la cuenta en Keycloak (correo como nombre de usuario, correo marcado como verificado)
-     * y le asigna el rol de realm indicado.
+     * Crea la cuenta en Keycloak (correo como nombre de usuario) y le asigna el rol de realm indicado.
+     * <p>
+     * El correo <b>no</b> se marca como verificado: el proyecto no envía correos de confirmación.
+     * <p>
+     * Si no se puede asignar el rol, la cuenta recién creada se elimina y se lanza un error:
+     * el registro nunca termina "con éxito" con una cuenta sin rol.
      *
      * @return id de Keycloak del usuario creado (claim "sub" de sus tokens)
-     * @throws ConflictoException si ya existe una cuenta con ese correo
+     * @throws ConflictoException            si ya existe una cuenta con ese correo
+     * @throws ServicioNoDisponibleException si Keycloak no responde o no se pudo asignar el rol
      */
     public String crearUsuario(NuevoUsuarioKeycloak nuevo, String rolRealm) {
         String tokenAdmin = tokenAdmin();
@@ -126,7 +148,8 @@ public class KeycloakClient {
         Map<String, Object> cuerpo = Map.of(
                 "username", correo,
                 "email", correo,
-                "emailVerified", true,
+                // Sin confirmación por correo no se marca como verificado.
+                "emailVerified", false,
                 "enabled", true,
                 "firstName", nuevo.nombre().trim(),
                 "lastName", nuevo.apellidos().trim(),
@@ -159,34 +182,87 @@ public class KeycloakClient {
             throw noDisponible("crear la cuenta", ex);
         }
 
-        asignarRol(tokenAdmin, id, rolRealm);
+        try {
+            asignarRol(tokenAdmin, id, rolRealm);
+        } catch (RestClientException ex) {
+            log.error("Se creó el usuario {} en Keycloak pero no se le pudo asignar el rol {}. "
+                    + "Revisa que la cuenta de servicio de {} tenga view-realm y manage-users. Se elimina la cuenta.",
+                    id, rolRealm, adminClientId, ex);
+            eliminarCuentaIncompleta(tokenAdmin, id);
+            throw new ServicioNoDisponibleException(MSG_REGISTRO_INCOMPLETO, ex);
+        }
         return id;
     }
 
-    private void asignarRol(String tokenAdmin, String idUsuario, String rolRealm) {
+    /**
+     * Indica si una cuenta sigue existiendo en Keycloak. Ante cualquier error responde {@code true}
+     * (la opción segura: la API no vuelve a ligar una fila de usuarios a otra cuenta si no está segura).
+     */
+    public boolean existeUsuario(String idUsuario) {
         try {
-            Map<?, ?> rol = http.get()
-                    .uri("/admin/realms/{realm}/roles/{rol}", realm, rolRealm)
+            String tokenAdmin = tokenAdmin();
+            http.get()
+                    .uri("/admin/realms/{realm}/users/{id}", realm, idUsuario)
                     .headers(h -> h.setBearerAuth(tokenAdmin))
-                    .retrieve()
-                    .body(Map.class);
-            http.post()
-                    .uri("/admin/realms/{realm}/users/{id}/role-mappings/realm", realm, idUsuario)
-                    .headers(h -> h.setBearerAuth(tokenAdmin))
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(List.of(rol))
                     .retrieve()
                     .toBodilessEntity();
-        } catch (RestClientException ex) {
-            // La cuenta ya existe; sin rol, la API la trata como ciudadano (ver UsuarioToken).
-            log.error("Se creó el usuario {} en Keycloak pero no se le pudo asignar el rol {}. "
-                    + "Revisa que la cuenta de servicio de {} tenga view-realm y manage-users.",
-                    idUsuario, rolRealm, adminClientId, ex);
+            return true;
+        } catch (HttpClientErrorException.NotFound ex) {
+            return false;
+        } catch (RuntimeException ex) {
+            log.warn("No se pudo comprobar si existe el usuario {} en Keycloak: {}", idUsuario, ex.getMessage());
+            return true;
         }
+    }
+
+    /**
+     * Deshace un registro que no terminó (por ejemplo, la API no pudo iniciar la sesión de la cuenta nueva).
+     * Nunca lanza excepción: si no se puede eliminar, deja el id en el log para borrarlo a mano.
+     */
+    public void eliminarCuentaIncompleta(String idUsuario) {
+        try {
+            eliminarCuentaIncompleta(tokenAdmin(), idUsuario);
+        } catch (RuntimeException ex) {
+            log.error("No se pudo eliminar la cuenta incompleta {}. Elimínala en la consola de Keycloak "
+                    + "(realm {} > Users).", idUsuario, realm, ex);
+        }
+    }
+
+    private void eliminarCuentaIncompleta(String tokenAdmin, String idUsuario) {
+        try {
+            http.delete()
+                    .uri("/admin/realms/{realm}/users/{id}", realm, idUsuario)
+                    .headers(h -> h.setBearerAuth(tokenAdmin))
+                    .retrieve()
+                    .toBodilessEntity();
+            log.info("Se eliminó la cuenta incompleta {} de Keycloak", idUsuario);
+        } catch (RestClientException ex) {
+            log.error("No se pudo eliminar la cuenta incompleta {}. Elimínala en la consola de Keycloak "
+                    + "(realm {} > Users) para que la persona pueda volver a registrarse.", idUsuario, realm, ex);
+        }
+    }
+
+    private void asignarRol(String tokenAdmin, String idUsuario, String rolRealm) {
+        Map<?, ?> rol = http.get()
+                .uri("/admin/realms/{realm}/roles/{rol}", realm, rolRealm)
+                .headers(h -> h.setBearerAuth(tokenAdmin))
+                .retrieve()
+                .body(Map.class);
+        http.post()
+                .uri("/admin/realms/{realm}/users/{id}/role-mappings/realm", realm, idUsuario)
+                .headers(h -> h.setBearerAuth(tokenAdmin))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(List.of(rol))
+                .retrieve()
+                .toBodilessEntity();
     }
 
     /** Token de la cuenta de servicio del cliente confidencial (client_credentials). */
     private String tokenAdmin() {
+        if (adminClientSecret == null || adminClientSecret.isBlank()) {
+            log.error("Falta KEYCLOAK_ADMIN_CLIENT_SECRET: el registro de cuentas está deshabilitado.");
+            throw new ServicioNoDisponibleException(MSG_REGISTRO_NO_DISPONIBLE);
+        }
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("grant_type", "client_credentials");
         form.add("client_id", adminClientId);
@@ -198,7 +274,7 @@ public class KeycloakClient {
                     + "con cuenta de servicio y el mismo secret que KEYCLOAK_ADMIN_CLIENT_SECRET? "
                     + "Si el realm se importó antes de agregar ese cliente, recrea el contenedor de Keycloak.",
                     adminClientId, realm, ex);
-            throw new ServicioNoDisponibleException("El registro de cuentas no está disponible", ex);
+            throw new ServicioNoDisponibleException(MSG_REGISTRO_NO_DISPONIBLE, ex);
         }
     }
 

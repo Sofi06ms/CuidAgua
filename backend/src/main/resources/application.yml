@@ -42,13 +42,17 @@ cuidagua:
     # - KEYCLOAK_URL: dirección con la que la API habla con Keycloak (en Docker, http://keycloak:8180).
     #   Su issuer (KEYCLOAK_URL/realms/cuidagua) también debe estar en KEYCLOAK_ISSUERS.
     # - cuidagua-app: cliente público con el que se piden los tokens de los usuarios.
-    # - cuidagua-api: cliente confidencial con cuenta de servicio para crear cuentas de ciudadanos.
-    #   El secret por defecto es solo para desarrollo (coincide con keycloak/realm-cuidagua.json).
+    # - cuidagua-api: cliente confidencial con cuenta de servicio (permisos para administrar usuarios)
+    #   que crea las cuentas de ciudadanos. Su secret NO tiene valor por defecto: sin
+    #   KEYCLOAK_ADMIN_CLIENT_SECRET el registro responde 503 (el login sigue funcionando).
+    #   El secret de desarrollo (cuidagua-api-secret-dev) solo se acepta si
+    #   KEYCLOAK_SECRET_DESARROLLO_PERMITIDO=true, que únicamente ponen los Compose locales.
     url: ${KEYCLOAK_URL:http://localhost:8180}
     realm: ${KEYCLOAK_REALM:cuidagua}
     app-client-id: ${KEYCLOAK_APP_CLIENT_ID:cuidagua-app}
     admin-client-id: ${KEYCLOAK_ADMIN_CLIENT_ID:cuidagua-api}
-    admin-client-secret: ${KEYCLOAK_ADMIN_CLIENT_SECRET:cuidagua-api-secret-dev}
+    admin-client-secret: ${KEYCLOAK_ADMIN_CLIENT_SECRET:}
+    secret-desarrollo-permitido: ${KEYCLOAK_SECRET_DESARROLLO_PERMITIDO:false}
 
 management:
   endpoints:

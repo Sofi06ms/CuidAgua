@@ -55,16 +55,28 @@ public class AuthService {
         return sesion(token, null);
     }
 
+    /**
+     * Crea la cuenta y devuelve la sesión iniciada. Si algo falla después de crear la cuenta en Keycloak
+     * (iniciar la sesión o registrar al usuario en la base), la cuenta se elimina y se propaga el error:
+     * el registro termina completo o no deja nada a medias.
+     */
     public SesionResponse registrar(RegistroRequest request) {
         // Se valida todo antes de crear la cuenta en Keycloak.
         Colonia colonia = coloniaService.buscarParaSolicitud(request.coloniaId(), request.colonia(),
                 request.coloniaId() != null ? "coloniaId" : "colonia");
         String[] nombreYApellidos = separarNombre(request.nombre(), request.apellidos());
 
-        keycloak.crearUsuario(new NuevoUsuarioKeycloak(nombreYApellidos[0], nombreYApellidos[1],
+        String idCuenta = keycloak.crearUsuario(new NuevoUsuarioKeycloak(nombreYApellidos[0], nombreYApellidos[1],
                 request.correo(), request.contrasena()), ROL_REGISTRO);
-        TokenKeycloak token = keycloak.iniciarSesion(request.correo().trim(), request.contrasena());
-        return sesion(token, colonia);
+        try {
+            TokenKeycloak token = keycloak.iniciarSesion(request.correo().trim(), request.contrasena());
+            return sesion(token, colonia);
+        } catch (RuntimeException ex) {
+            log.warn("El registro de {} no terminó ({}); se elimina la cuenta {}", request.correo(), ex.getMessage(),
+                    idCuenta);
+            keycloak.eliminarCuentaIncompleta(idCuenta);
+            throw ex;
+        }
     }
 
     public SesionResponse renovar(RefreshRequest request) {

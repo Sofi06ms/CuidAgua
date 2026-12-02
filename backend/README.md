@@ -126,7 +126,9 @@ El realm `cuidagua` se importa al crear el contenedor de Keycloak e incluye:
 
 Los dos últimos son los que vienen escritos en la pantalla de inicio de sesión de la app (ciudadano y panel), para que la demo entre directo.
 
-También incluye el cliente confidencial `cuidagua-api` (con cuenta de servicio), que la API usa para crear las cuentas de `POST /api/auth/registro`.
+Estos usuarios tienen un `id` fijo en el JSON, así que su `sub` (y su `keycloak_id` en la tabla `usuarios`) no cambia aunque se recree Keycloak.
+
+También incluye el cliente confidencial `cuidagua-api` (con cuenta de servicio), que la API usa para crear las cuentas de `POST /api/auth/registro`. Su secret es de desarrollo (ver [Seguridad y usuarios](#seguridad-y-usuarios)).
 
 > Las credenciales y la configuración de Keycloak son **solo para desarrollo**.
 
@@ -174,6 +176,9 @@ Las pruebas de integración recorren controlador → servicio → repositorio �
 | `KEYCLOAK_ISSUER_URI` | `http://localhost:8180/realms/cuidagua` (valor por defecto) |
 | `KEYCLOAK_ISSUERS`    | Sin definir: usa `KEYCLOAK_ISSUER_URI`. Lista de issuers aceptados, separados por comas |
 | `KEYCLOAK_JWK_SET_URI`| Sin definir: `KEYCLOAK_ISSUER_URI` + `/protocol/openid-connect/certs` |
+| `KEYCLOAK_URL`        | `http://localhost:8180` (valor por defecto). Dirección con la que la API pide tokens y crea cuentas |
+| `KEYCLOAK_ADMIN_CLIENT_SECRET` | `cuidagua-api-secret-dev` (**solo en los Compose locales**). Sin valor, el registro responde 503 |
+| `KEYCLOAK_SECRET_DESARROLLO_PERMITIDO` | `true` (**solo en los Compose locales**). Si no es `true`, la API no arranca con el secret de desarrollo |
 
 Las dos últimas sirven para conectar la app desde un emulador o un celular; se explican en la [sección 9](#9-validación-del-token-desde-emulador-o-celular).
 
@@ -225,6 +230,8 @@ Content-Type: application/json
 - Registro y refresh responden con el mismo `datos` que el login (registro con **201**).
 - Si Keycloak no responde, las tres rutas devuelven **503**.
 - Las cuentas creadas con `/registro` siempre son de ciudadano. El personal y los administradores se dan de alta en la consola de Keycloak.
+- El registro es **todo o nada**: si no se puede asignar el rol `CIUDADANO`, iniciar la sesión o guardar al usuario en la base, la cuenta recién creada se elimina de Keycloak y la API responde con error (503 o 409). Nunca queda una cuenta a medias con respuesta de éxito.
+- El correo de las cuentas nuevas **no** se marca como verificado (`emailVerified: false`), porque el proyecto no envía correos de confirmación.
 
 ### Zonas (`/api/zonas`)
 
@@ -310,7 +317,11 @@ Un valor desconocido en un filtro responde 400 con la lista de valores permitido
 ### Seguridad y usuarios
 
 - Los tokens son JWT emitidos por Keycloak (realm `cuidagua`, cliente `cuidagua-app`) y se envían en `Authorization: Bearer <token>`. La app los obtiene con `POST /api/auth/login` (o directamente de Keycloak).
-- Para crear cuentas, la API usa el cliente confidencial `cuidagua-api` de Keycloak, cuya cuenta de servicio tiene los permisos `manage-users`, `view-users` y `view-realm`. Su secret (`KEYCLOAK_ADMIN_CLIENT_SECRET`) es solo de desarrollo; en un servidor real se cambia en Keycloak y en la variable.
+- Para crear cuentas, la API usa el cliente confidencial `cuidagua-api` de Keycloak, cuya cuenta de servicio tiene permisos elevados (`manage-users`, `view-users` y `view-realm`). Por eso su secret está aislado al entorno local:
+  - El valor `cuidagua-api-secret-dev` existe **solo** en `keycloak/realm-cuidagua.json` y en los Compose locales (`docker-compose.yml` y `docker-compose.dev.yml`), junto con `KEYCLOAK_SECRET_DESARROLLO_PERMITIDO=true`.
+  - `application.yml` **no** tiene un secret por defecto: si no se define `KEYCLOAK_ADMIN_CLIENT_SECRET`, la API arranca, el login funciona y el registro responde 503.
+  - Si alguien despliega la API con el secret de desarrollo y sin `KEYCLOAK_SECRET_DESARROLLO_PERMITIDO=true`, **la API no arranca** (error al iniciar). Con el permiso, escribe una advertencia en el log.
+  - Fuera de desarrollo: generar un secret nuevo en Keycloak (*Clients → cuidagua-api → Credentials → Regenerate*) y pasarlo en `KEYCLOAK_ADMIN_CLIENT_SECRET` (por ejemplo en un `.env` que no se sube al repositorio). Nunca subirlo al repositorio.
 - Los roles se leen de `realm_access.roles`: `CIUDADANO`, `PERSONAL` y `ADMIN`.
 - **La API nunca guarda contraseñas.** En la primera petición autenticada de cada persona, la API crea su fila en `usuarios` a partir del token (ver [sección 7](#usuarios-y-keycloak)). Los reportes, avisos e historial se relacionan con esa fila (`usuario_id`, `creado_por_id`, `responsable_id`).
 
@@ -656,9 +667,15 @@ El inicio de sesión lo hace Keycloak. La tabla `usuarios` del diseño oficial s
 1. En cada petición autenticada que lo necesita (crear reporte, cambiar estado, publicar aviso), `UsuarioService` busca al usuario por `keycloak_id` (claim `sub` del token).
 2. Si no existe, lo crea con `nombre` (claim `name`), `correo` (claim `email`, en minúsculas) y `rol` (ADMIN → `administrador`, PERSONAL → `personal`, otro → `ciudadano`). En `credencial_hash` guarda el texto fijo **`KEYCLOAK`**, que solo indica que la autenticación es externa (la columna es `NOT NULL` en el diseño oficial).
 3. Si ya existe, actualiza nombre, correo y rol, porque Keycloak es la fuente de verdad.
-4. Si hay una fila con el mismo correo **sin** `keycloak_id` (por ejemplo, dada de alta desde un script), la vincula solo si Keycloak marca el correo como verificado (`email_verified`). Si el correo pertenece a otra cuenta, responde 409.
+4. Si hay una fila con el mismo correo pero otro `keycloak_id`, la **vuelve a vincular** a la cuenta del token solo si se cumplen las dos condiciones:
+   - Keycloak marca el correo como verificado (`email_verified`). Solo lo están los usuarios que da de alta el administrador o el JSON del realm; las cuentas creadas con `/registro` no.
+   - La fila no tiene `keycloak_id` (dada de alta desde un script) **o** su cuenta anterior **ya no existe** en Keycloak (la API lo consulta). Esto pasa cuando se recrea el contenedor de Keycloak.
 
-### Reiniciar la base de datos de desarrollo
+   En cualquier otro caso responde **409**: el correo pertenece a otra cuenta que sigue activa.
+
+### Reiniciar la base de datos de desarrollo (último recurso)
+
+> ⚠️ **Normalmente no hace falta.** Para actualizar usa [Actualizar Keycloak y la base sin borrar datos](#actualizar-keycloak-y-la-base-sin-borrar-datos). Esta sección solo aplica a una base creada con las migraciones **anteriores** al diseño oficial (antes del 20 de noviembre), que Flyway no puede actualizar. Respalda antes lo que quieras conservar.
 
 Las migraciones cambiaron por completo respecto a versiones anteriores del backend, así que una base que ya tenía las migraciones viejas **no arranca** (Flyway detecta que V1 y V2 son distintas). Hay que vaciarla. **Se pierden los datos de desarrollo.**
 
@@ -682,7 +699,28 @@ docker compose -f docker-compose.dev.yml up -d
 
 En Codespaces, lo equivalente es **Rebuild Container** desde la paleta de comandos, aunque el volumen puede conservarse. Si después de reconstruir sigue el error, usa la opción 1.
 
-**Keycloak (nuevo rol `PERSONAL`, usuario `personal1` o cliente `cuidagua-api` para el registro):** Keycloak solo importa el realm cuando no existe. Como guarda sus datos dentro de su contenedor (sin volumen), **recrear** el contenedor (`down` + `up`, o *Rebuild Container*) vuelve a importar `realm-cuidagua.json`. Un simple reinicio (`restart`) no basta. También puedes crear el rol y el usuario a mano en la consola `http://localhost:8180` (`admin` / `admin`).
+### Actualizar Keycloak y la base **sin borrar datos**
+
+Para aplicar cambios del repositorio (migraciones nuevas, cambios en `realm-cuidagua.json`) **no hace falta** `docker compose down -v`. Desde la carpeta `backend`:
+
+```bash
+git pull                                       # trae migraciones y realm nuevos
+docker compose up -d --force-recreate keycloak # vuelve a importar el realm; PostgreSQL no se toca
+docker compose up --build                      # recompila la API; Flyway aplica solo las migraciones nuevas
+```
+
+`docker compose down` (sin `-v`) seguido de `docker compose up --build` también funciona: elimina los contenedores, pero conserva el volumen de PostgreSQL.
+
+| Qué | ¿Se conserva? |
+|-----|---------------|
+| PostgreSQL: usuarios, reportes, evidencias, historial, avisos (volumen `pgdata`) | ✅ Sí. Solo `docker compose down -v` lo borra |
+| Migraciones ya aplicadas | ✅ Sí. Flyway aplica únicamente las nuevas |
+| Keycloak: realm, roles, clientes y usuarios de prueba | 🔄 Se reinician con lo que dice `realm-cuidagua.json` (Keycloak guarda sus datos dentro del contenedor, sin volumen) |
+| Keycloak: cuentas creadas con `/api/auth/registro` y sesiones abiertas | ❌ Se pierden al recrear el contenedor de Keycloak (hay que volver a iniciar sesión) |
+
+- Los usuarios de prueba conservan su `id`, y si una base se creó cuando tenían otro, la API los **vuelve a vincular** a su fila de siempre (ver [Usuarios y Keycloak](#usuarios-y-keycloak)). Así conservan sus reportes y avisos y no aparece el error 409.
+- Las cuentas de `/registro` que se pierden **no** se vuelven a vincular solas, porque su correo no está verificado. Si alguien se vuelve a registrar con el mismo correo, recibe 409 y la cuenta nueva se elimina; su fila y sus reportes quedan en PostgreSQL. Para conservar esas cuentas en desarrollo, apaga y prende con `docker compose stop` / `docker compose start`, que **no** recrean los contenedores.
+- Un simple `docker compose restart` no vuelve a importar el realm.
 
 ---
 
@@ -757,7 +795,7 @@ curl http://localhost:8080/actuator/health     # {"status":"UP"}
 | Keycloak   | `http://localhost:8180` | Consola de administración: `admin` / `admin` |
 | PostgreSQL | `localhost:5432` | Base `cuidagua`, usuario `cuidagua`, contraseña `cuidagua` |
 
-Para apagar todo: `Ctrl+C` y luego `docker compose down`. Los datos de PostgreSQL se conservan; `docker compose down -v` los borra. Las tablas las crea Flyway al arrancar la API, y las tres zonas (Zona Norte, Zona Centro, Zona Sur) ya vienen cargadas.
+Para apagar todo: `Ctrl+C` y luego `docker compose down`. Los datos de PostgreSQL se conservan; `docker compose down -v` los borra (**no lo uses para actualizar**: ver [sección 7](#actualizar-keycloak-y-la-base-sin-borrar-datos)). Las tablas las crea Flyway al arrancar la API, y las tres zonas (Zona Norte, Zona Centro, Zona Sur) ya vienen cargadas.
 
 > No lo levantes al mismo tiempo que el Dev Container del backend ni que el `docker-compose.yml` de la raíz: usan los mismos puertos (5432, 8080 y 8180).
 

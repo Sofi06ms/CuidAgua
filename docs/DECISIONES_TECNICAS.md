@@ -55,7 +55,6 @@ El proyecto utiliza una arquitectura cliente-servidor para permitir la comunicac
 
 ## 5. Decisión provisional sobre el entorno integrado
 
-<text></text>
 **Estado:** decisión técnica provisional para desbloquear la integración y estandarizar las instrucciones de desarrollo. Se adopta por recomendación de la responsable de Scrum Master/DevOps; no se registra como aprobación colectiva del equipo. Deberá revisarse cuando el equipo pueda validarla.
 
 ### 5.1 Configuración recomendada

@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../models/models.dart';
-import '../../services/api_service.dart';
+import '../../models/vista.dart';
+import '../../services/api_config.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/comunes.dart';
 import '../../widgets/estado_widgets.dart';
@@ -11,7 +12,7 @@ import '../login_screen.dart';
 
 /// App móvil del ciudadano: inicio, avisos, mis reportes y perfil.
 class CiudadanoShell extends StatefulWidget {
-  final Usuario usuario;
+  final SesionUsuario usuario;
 
   const CiudadanoShell({super.key, required this.usuario});
 
@@ -20,7 +21,7 @@ class CiudadanoShell extends StatefulWidget {
 }
 
 class _CiudadanoShellState extends State<CiudadanoShell> {
-  final _api = ApiService();
+  final _api = crearApiService();
 
   int _tab = 0;
   bool _cargando = true;
@@ -28,13 +29,16 @@ class _CiudadanoShellState extends State<CiudadanoShell> {
   List<Reporte> _reportes = [];
   List<AvisoSuministro> _avisos = [];
 
-  Usuario get _usuario => widget.usuario;
+  SesionUsuario get _usuario => widget.usuario;
 
-  List<Reporte> get _misReportes =>
-      _reportes.where((r) => r.ciudadano == _usuario.nombre).toList();
+  // TODO(API): usar GET /api/reportes/mios cuando ApiService lo tenga.
+  // Mientras tanto se muestran los reportes públicos de la comunidad.
+  List<Reporte> get _misReportes => _reportes;
 
-  List<AvisoSuministro> get _avisosMiColonia =>
-      _avisos.where((a) => a.coloniaAfectada == _usuario.colonia).toList();
+  // La cuenta no guarda colonia: se muestran los avisos vigentes de la ciudad.
+  List<AvisoSuministro> get _avisosMiColonia => _avisos
+      .where((a) => a.tipo != TipoAviso.restablecimiento)
+      .toList();
 
   @override
   void initState() {
@@ -58,6 +62,10 @@ class _CiudadanoShellState extends State<CiudadanoShell> {
         _api.consultarReportes(),
         _api.obtenerAvisosSuministro(),
       ]);
+      // Las zonas solo dan nombre a los avisos; si fallan no se bloquea nada.
+      try {
+        ZonasCache.guardar(await _api.obtenerZonas());
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _reportes = res[0] as List<Reporte>;
@@ -103,7 +111,7 @@ class _CiudadanoShellState extends State<CiudadanoShell> {
   void _cerrarSesion() {
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
-        builder: (_) => const LoginScreen(rol: RolUsuario.ciudadano),
+        builder: (_) => const LoginScreen(),
       ),
       (_) => false,
     );
@@ -126,7 +134,7 @@ class _CiudadanoShellState extends State<CiudadanoShell> {
       const DestinoNav(
         icono: Icons.assignment_outlined,
         iconoActivo: Icons.assignment_rounded,
-        etiqueta: 'Mis reportes',
+        etiqueta: 'Reportes',
       ),
       const DestinoNav(
         icono: Icons.person_outline_rounded,
@@ -167,7 +175,7 @@ class _CiudadanoShellState extends State<CiudadanoShell> {
           usuario: _usuario,
           totalReportes: _misReportes.length,
           resueltos: _misReportes
-              .where((r) => r.estado == EstadoReporte.resuelto)
+              .where((r) => r.estadoVista == EstadoReporte.resuelto)
               .length,
           avisos: _avisosMiColonia.length,
           onCerrarSesion: _cerrarSesion,
@@ -192,7 +200,7 @@ class _CiudadanoShellState extends State<CiudadanoShell> {
             BarraSuperiorMovil(
               acciones: [
                 IconButton(
-                  tooltip: 'Avisos de mi colonia',
+                  tooltip: 'Avisos vigentes',
                   onPressed: () => setState(() => _tab = 1),
                   icon: Badge(
                     isLabelVisible: _avisosMiColonia.isNotEmpty,
@@ -311,7 +319,7 @@ class _Par extends StatelessWidget {
 // ═══════════════════════════════ INICIO ═══════════════════════════════
 
 class _InicioCiudadano extends StatelessWidget {
-  final Usuario usuario;
+  final SesionUsuario usuario;
   final bool cargando;
   final Object? error;
   final List<Reporte> misReportes;
@@ -343,19 +351,11 @@ class _InicioCiudadano extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final activos = misReportes
-        .where((r) => r.estado != EstadoReporte.resuelto)
+        .where((r) => !r.estadoVista.esFinal)
         .toList();
     final nombre = usuario.nombre.split(' ').first;
 
-    // Primero los avisos de mi colonia, luego los vigentes de otras.
-    final destacados = [
-      ...avisosMiColonia,
-      ...avisos.where(
-        (a) =>
-            a.coloniaAfectada != usuario.colonia &&
-            a.tipo != TipoAviso.restablecido,
-      ),
-    ].take(3).toList();
+    final destacados = avisosMiColonia.take(3).toList();
 
     return _Contenedor(
       onRefresh: onRefresh,
@@ -366,7 +366,6 @@ class _InicioCiudadano extends StatelessWidget {
           extra: cargando
               ? null
               : _EstadoSuministro(
-                  colonia: usuario.colonia,
                   avisos: avisosMiColonia,
                   error: error,
                   onTap: () => onIrA(1),
@@ -386,7 +385,7 @@ class _InicioCiudadano extends StatelessWidget {
             icono: Icons.description_rounded,
             color: AppTheme.menta,
             valor: cargando ? '–' : '${misReportes.length}',
-            etiqueta: 'Mis reportes',
+            etiqueta: 'Reportes',
             onTap: () => onIrA(2),
           ),
         ),
@@ -437,7 +436,7 @@ class _InicioCiudadano extends StatelessWidget {
         const SizedBox(height: 28),
         TituloSeccion(
           icono: Icons.timeline_rounded,
-          titulo: 'Seguimiento de mis reportes',
+          titulo: 'Seguimiento de reportes',
           accion: misReportes.isEmpty ? null : 'Ver todos',
           onAccion: () => onIrA(2),
         ),
@@ -448,10 +447,10 @@ class _InicioCiudadano extends StatelessWidget {
         else if (activos.isEmpty)
           EstadoMensaje(
             icon: Icons.verified_rounded,
-            titulo: 'No tienes reportes activos',
+            titulo: 'No hay reportes activos',
             detalle: misReportes.isEmpty
-                ? 'Cuando reportes un problema podrás seguir su avance aquí.'
-                : 'Todos tus reportes han sido resueltos. ¡Gracias por participar!',
+                ? 'Cuando se reporte un problema podrás seguir su avance aquí.'
+                : 'Todos los reportes han sido atendidos. ¡Gracias por participar!',
           )
         else
           for (final r in activos.take(2))
@@ -464,7 +463,7 @@ class _InicioCiudadano extends StatelessWidget {
           a: _ImpactoCard(
             total: misReportes.length,
             resueltos: misReportes
-                .where((r) => r.estado == EstadoReporte.resuelto)
+                .where((r) => r.estadoVista == EstadoReporte.resuelto)
                 .length,
           ),
           b: const _ConsejoDelDia(),
@@ -475,13 +474,11 @@ class _InicioCiudadano extends StatelessWidget {
 }
 
 class _EstadoSuministro extends StatelessWidget {
-  final String colonia;
   final List<AvisoSuministro> avisos;
   final Object? error;
   final VoidCallback onTap;
 
   const _EstadoSuministro({
-    required this.colonia,
     required this.avisos,
     required this.error,
     required this.onTap,
@@ -491,7 +488,7 @@ class _EstadoSuministro extends StatelessWidget {
   Widget build(BuildContext context) {
     final AvisoSuministro? principal =
         avisos.where((a) => a.tipo == TipoAviso.corte).firstOrNull ??
-        avisos.where((a) => a.tipo != TipoAviso.restablecido).firstOrNull;
+        avisos.where((a) => a.tipo != TipoAviso.restablecimiento).firstOrNull;
 
     final (String texto, IconData icono, Color color) = error != null
         ? ('Sin conexión', Icons.cloud_off_rounded, Colors.grey)
@@ -506,7 +503,7 @@ class _EstadoSuministro extends StatelessWidget {
     return PildoraBanner(
       icono: icono,
       color: color,
-      texto: 'Col. $colonia · $texto',
+      texto: principal == null ? texto : '${principal.coloniaAfectada} · $texto',
       onTap: onTap,
     );
   }
@@ -519,10 +516,9 @@ class _AccionesRapidas extends StatelessWidget {
 
   static const _acciones = [
     (TipoProblema.fuga, Color(0xFF1E6FE8)),
-    (TipoProblema.sinSuministro, Color(0xFFE5484D)),
+    (TipoProblema.faltaSuministro, Color(0xFFE5484D)),
     (TipoProblema.bajaPresion, Color(0xFFFF7A3D)),
-    (TipoProblema.aguaTurbia, Color(0xFF8D6E63)),
-    (TipoProblema.drenaje, Color(0xFF7B5CE0)),
+    (TipoProblema.tuberiaDanada, Color(0xFF7B5CE0)),
     (TipoProblema.otro, Color(0xFF5B7896)),
   ];
 
@@ -530,7 +526,7 @@ class _AccionesRapidas extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, c) {
-        final columnas = c.maxWidth > 700 ? 6 : 3;
+        final columnas = c.maxWidth > 700 ? 5 : 3;
         return GridView(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -641,7 +637,7 @@ class _ImpactoCard extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Tu impacto',
+                  'Impacto de la comunidad',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
@@ -660,7 +656,7 @@ class _ImpactoCard extends StatelessWidget {
                 litros >= 1000
                     ? '${(litros / 1000).toStringAsFixed(1)}k'
                     : '$litros',
-                'Litros que\nayudaste a cuidar*',
+                'Litros\ncuidados*',
               ),
             ],
           ),
@@ -740,7 +736,7 @@ class _ConsejoDelDia extends StatelessWidget {
 // ═══════════════════════════════ AVISOS ═══════════════════════════════
 
 class _AvisosCiudadano extends StatefulWidget {
-  final Usuario usuario;
+  final SesionUsuario usuario;
   final bool cargando;
   final Object? error;
   final List<AvisoSuministro> avisos;
@@ -759,13 +755,13 @@ class _AvisosCiudadano extends StatefulWidget {
 }
 
 class _AvisosCiudadanoState extends State<_AvisosCiudadano> {
-  bool _soloMiColonia = true;
+  bool _soloVigentes = true;
 
   @override
   Widget build(BuildContext context) {
-    final lista = _soloMiColonia
+    final lista = _soloVigentes
         ? widget.avisos
-              .where((a) => a.coloniaAfectada == widget.usuario.colonia)
+              .where((a) => a.tipo != TipoAviso.restablecimiento)
               .toList()
         : widget.avisos;
 
@@ -780,11 +776,11 @@ class _AvisosCiudadanoState extends State<_AvisosCiudadano> {
         const SizedBox(height: 18),
         FiltroPildoras<bool>(
           opciones: [
-            (true, 'Col. ${widget.usuario.colonia}', Icons.home_rounded),
+            (true, 'Vigentes', Icons.notifications_active_rounded),
             (false, 'Todas', Icons.public_rounded),
           ],
-          seleccion: _soloMiColonia,
-          onChanged: (v) => setState(() => _soloMiColonia = v),
+          seleccion: _soloVigentes,
+          onChanged: (v) => setState(() => _soloVigentes = v),
         ),
         const SizedBox(height: 16),
         if (widget.cargando)
@@ -842,10 +838,8 @@ class _MisReportesState extends State<_MisReportes> {
   @override
   Widget build(BuildContext context) {
     final r = widget.reportes;
-    final activos = r.where((x) => x.estado != EstadoReporte.resuelto).toList();
-    final resueltos = r
-        .where((x) => x.estado == EstadoReporte.resuelto)
-        .toList();
+    final activos = r.where((x) => !x.estadoVista.esFinal).toList();
+    final resueltos = r.where((x) => x.estadoVista.esFinal).toList();
     final lista = [activos, resueltos, r][_filtro];
 
     return _Contenedor(
@@ -853,15 +847,15 @@ class _MisReportesState extends State<_MisReportes> {
       children: [
         const EncabezadoPagina(
           icono: Icons.assignment_rounded,
-          titulo: 'Mis reportes',
-          subtitulo: 'Consulta en qué etapa va cada uno',
+          titulo: 'Reportes',
+          subtitulo: 'Reportes de la comunidad y en qué etapa va cada uno',
           color: AppTheme.menta,
         ),
         const SizedBox(height: 18),
         FiltroPildoras<int>(
           opciones: [
             (0, 'Activos (${activos.length})', Icons.autorenew_rounded),
-            (1, 'Resueltos (${resueltos.length})', Icons.check_circle_rounded),
+            (1, 'Cerrados (${resueltos.length})', Icons.check_circle_rounded),
             (2, 'Todos (${r.length})', null),
           ],
           seleccion: _filtro,
@@ -873,7 +867,7 @@ class _MisReportesState extends State<_MisReportes> {
         else if (widget.error != null)
           EstadoMensaje(
             icon: Icons.cloud_off_rounded,
-            titulo: 'No pudimos cargar tus reportes',
+            titulo: 'No pudimos cargar los reportes',
             detalle: 'Revisa tu conexión e inténtalo de nuevo.',
             actionLabel: 'Reintentar',
             onAction: widget.onRefresh,
@@ -883,8 +877,8 @@ class _MisReportesState extends State<_MisReportes> {
           EstadoMensaje(
             icon: Icons.inbox_outlined,
             titulo: _filtro == 1
-                ? 'Aún no hay reportes resueltos'
-                : 'No tienes reportes aquí',
+                ? 'Aún no hay reportes cerrados'
+                : 'No hay reportes aquí',
             detalle: 'Si ves una fuga o un problema, repórtalo en segundos.',
             actionLabel: 'Crear reporte',
             onAction: widget.onReportar,
@@ -909,7 +903,8 @@ class ReporteSeguimientoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = reporte.estado.color;
+    final estado = reporte.estadoVista;
+    final color = estado.color;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: IntrinsicHeight(
@@ -946,7 +941,7 @@ class ReporteSeguimientoCard extends StatelessWidget {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                reporte.descripcion,
+                                reporte.titulo,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -958,7 +953,7 @@ class ReporteSeguimientoCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        EstadoChip(estado: reporte.estado, compacto: true),
+                        EstadoChip(estado: estado, compacto: true),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -968,16 +963,14 @@ class ReporteSeguimientoCard extends StatelessWidget {
                       children: [
                         Pastilla(
                           icon: Icons.location_on_rounded,
-                          texto: reporte.ubicacion,
+                          texto: reporte.colonia,
                         ),
-                        Pastilla(
-                          icon: Icons.calendar_month_rounded,
-                          texto: reporte.fecha,
-                        ),
+                        if (reporte.prioridadVista case final p?)
+                          PrioridadChip(prioridad: p),
                       ],
                     ),
                     const SizedBox(height: 18),
-                    SeguimientoReporte(estado: reporte.estado),
+                    SeguimientoReporte(estado: estado),
                   ],
                 ),
               ),
@@ -992,7 +985,7 @@ class ReporteSeguimientoCard extends StatelessWidget {
 // ═══════════════════════════════ PERFIL ═══════════════════════════════
 
 class _Perfil extends StatefulWidget {
-  final Usuario usuario;
+  final SesionUsuario usuario;
   final int totalReportes;
   final int resueltos;
   final int avisos;
@@ -1112,16 +1105,16 @@ class _PerfilState extends State<_Perfil> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   const Icon(
-                                    Icons.location_on_rounded,
+                                    Icons.verified_user_rounded,
                                     size: 16,
                                     color: Colors.white,
                                   ),
                                   const SizedBox(width: 4),
-                                  Flexible(
+                                  const Flexible(
                                     child: Text(
-                                      'Col. ${u.colonia}',
+                                      'Ciudadano',
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         color: Colors.white,
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -1147,7 +1140,7 @@ class _PerfilState extends State<_Perfil> {
             icono: Icons.description_rounded,
             color: AppTheme.azul,
             valor: '${widget.totalReportes}',
-            etiqueta: 'Reportes enviados',
+            etiqueta: 'Reportes',
           ),
           b: TarjetaEstadistica(
             icono: Icons.check_circle_rounded,
@@ -1165,7 +1158,7 @@ class _PerfilState extends State<_Perfil> {
               opcion(
                 icono: Icons.notifications_active_rounded,
                 color: AppTheme.azul,
-                titulo: 'Avisos de mi colonia',
+                titulo: 'Avisos de suministro',
                 subtitulo: 'Cortes y cambios en mis reportes',
                 trailing: Switch(
                   value: _notificaciones,

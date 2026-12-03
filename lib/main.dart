@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'models/models.dart';
 import 'screens/login_screen.dart';
 import 'theme/app_theme.dart';
 
@@ -25,7 +24,7 @@ class CuidAguaCiudadanoApp extends StatelessWidget {
       title: 'CuidAgua',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      home: const LoginScreen(rol: RolUsuario.ciudadano),
+      home: const LoginScreen(),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/models.dart';
+import '../../models/vista.dart';
 import '../../services/api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/comunes.dart';
@@ -24,61 +25,23 @@ class AdminAvisos extends StatelessWidget {
     required this.onCambio,
   });
 
+  // TODO(API): ApiService todavía no tiene crearAviso / eliminarAviso
+  // (POST /api/avisos y DELETE /api/avisos/{id}). El formulario ya valida
+  // los datos; falta conectar el envío cuando ese método exista.
   Future<void> _nuevo(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
-    final aviso = await showDialog<AvisoSuministro>(
+    final publicado = await showDialog<bool>(
       context: context,
       builder: (_) => const _NuevoAvisoDialog(),
     );
-    if (aviso == null) return;
-    final ok = await api.crearAviso(aviso);
+    if (publicado != true) return;
     messenger.showSnackBar(
-      SnackBar(
+      const SnackBar(
         content: Text(
-          ok
-              ? 'Aviso publicado para la colonia ${aviso.coloniaAfectada}'
-              : 'No se pudo publicar el aviso',
+          'Publicar avisos aún no está conectado con la API.',
         ),
       ),
     );
-    if (ok) await onCambio();
-  }
-
-  Future<void> _eliminar(BuildContext context, AvisoSuministro a) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final confirmar = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        icon: const Icon(Icons.delete_outline_rounded),
-        title: const Text('¿Eliminar aviso?'),
-        content: Text(
-          '“${a.titulo}” dejará de mostrarse a los ciudadanos de '
-          '${a.coloniaAfectada}.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              minimumSize: const Size(0, 44),
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
-    );
-    if (confirmar != true) return;
-    final ok = await api.eliminarAviso(a.id);
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(ok ? 'Aviso eliminado' : 'No se pudo eliminar el aviso'),
-      ),
-    );
-    if (ok) await onCambio();
   }
 
   @override
@@ -135,10 +98,7 @@ class AdminAvisos extends StatelessWidget {
                   for (final a in avisos)
                     SizedBox(
                       width: w,
-                      child: AvisoCard(
-                        aviso: a,
-                        onEliminar: () => _eliminar(context, a),
-                      ),
+                      child: AvisoCard(aviso: a),
                     ),
                 ],
               );
@@ -162,7 +122,7 @@ class _NuevoAvisoDialogState extends State<_NuevoAvisoDialog> {
   final _detalle = TextEditingController();
   final _horario = TextEditingController();
   TipoAviso _tipo = TipoAviso.corte;
-  String _colonia = coloniasDisponibles.first;
+  int? _zonaId; // null = toda la ciudad
 
   @override
   void dispose() {
@@ -174,17 +134,7 @@ class _NuevoAvisoDialogState extends State<_NuevoAvisoDialog> {
 
   void _publicar() {
     if (!_formKey.currentState!.validate()) return;
-    Navigator.pop(
-      context,
-      AvisoSuministro(
-        id: 0,
-        titulo: _titulo.text.trim(),
-        detalle: _detalle.text.trim(),
-        coloniaAfectada: _colonia,
-        tipo: _tipo,
-        horario: _horario.text.trim(),
-      ),
-    );
+    Navigator.pop(context, true);
   }
 
   @override
@@ -251,17 +201,21 @@ class _NuevoAvisoDialogState extends State<_NuevoAvisoDialog> {
                   validator: requerido,
                 ),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: _colonia,
+                DropdownButtonFormField<int?>(
+                  initialValue: _zonaId,
                   decoration: const InputDecoration(
-                    labelText: 'Colonia afectada',
+                    labelText: 'Zona afectada',
                     prefixIcon: Icon(Icons.map_outlined),
                   ),
                   items: [
-                    for (final c in coloniasDisponibles)
-                      DropdownMenuItem(value: c, child: Text(c)),
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('Toda la ciudad'),
+                    ),
+                    for (final z in ZonasCache.todas)
+                      DropdownMenuItem(value: z.id, child: Text(z.nombre)),
                   ],
-                  onChanged: (v) => setState(() => _colonia = v ?? _colonia),
+                  onChanged: (v) => setState(() => _zonaId = v),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(

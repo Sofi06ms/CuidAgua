@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/models.dart';
+import '../../models/vista.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/comunes.dart';
 import '../../widgets/estado_widgets.dart';
@@ -8,7 +9,7 @@ import 'admin_shell.dart';
 
 /// Resumen general: indicadores, distribución de reportes y pendientes.
 class AdminPanel extends StatelessWidget {
-  final Usuario usuario;
+  final SesionUsuario usuario;
   final List<Reporte> reportes;
   final List<AvisoSuministro> avisos;
   final bool cargando;
@@ -64,7 +65,8 @@ class AdminPanel extends StatelessWidget {
       );
     }
 
-    int contar(EstadoReporte e) => reportes.where((r) => r.estado == e).length;
+    int contar(EstadoReporte e) =>
+        reportes.where((r) => r.estadoVista == e).length;
     final total = reportes.length;
     final pendientes = contar(EstadoReporte.pendiente);
     final enAtencion =
@@ -75,8 +77,7 @@ class AdminPanel extends StatelessWidget {
     final urgentes = reportes
         .where(
           (r) =>
-              r.estado != EstadoReporte.resuelto &&
-              r.prioridad == Prioridad.alta,
+              !r.estadoVista.esFinal && r.prioridadVista == Prioridad.alta,
         )
         .toList();
 
@@ -191,7 +192,7 @@ class AdminPanel extends StatelessWidget {
           ),
           derecha: _Panel(
             icono: Icons.map_rounded,
-            titulo: 'Reportes por colonia',
+            titulo: 'Reportes por zona',
             child: _Barras(
               datos: [
                 for (final e in agrupar((r) => r.colonia).entries)
@@ -237,16 +238,18 @@ class AdminPanel extends StatelessWidget {
                                 tamano: 42,
                               ),
                               title: Text(
-                                r.descripcion,
+                                r.titulo,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              subtitle: Text('${r.colonia} · ${r.fecha}'),
+                              subtitle: Text(
+                                '${r.colonia} · ${r.tipo.etiqueta}',
+                              ),
                               trailing: EstadoChip(
-                                estado: r.estado,
+                                estado: r.estadoVista,
                                 compacto: true,
                               ),
                               onTap: onVerReportes,

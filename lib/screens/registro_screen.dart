@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../models/models.dart';
-import '../services/api_service.dart';
+import '../models/vista.dart';
+import '../services/api_config.dart';
 import '../widgets/ilustraciones.dart';
 import 'ciudadano/ciudadano_shell.dart';
 
@@ -16,18 +16,19 @@ class RegistroScreen extends StatefulWidget {
 class _RegistroScreenState extends State<RegistroScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nombreController = TextEditingController();
+  final _apellidosController = TextEditingController();
   final _correoController = TextEditingController();
   final _contrasenaController = TextEditingController();
   final _confirmarController = TextEditingController();
-  final _apiService = ApiService();
+  final _apiService = crearApiService();
 
-  String _colonia = coloniasDisponibles.first;
   bool _ocultarContrasena = true;
   bool _cargando = false;
 
   @override
   void dispose() {
     _nombreController.dispose();
+    _apellidosController.dispose();
     _correoController.dispose();
     _contrasenaController.dispose();
     _confirmarController.dispose();
@@ -40,28 +41,51 @@ class _RegistroScreenState extends State<RegistroScreen> {
     if (!_formKey.currentState!.validate() || _cargando) return;
     setState(() => _cargando = true);
 
+    final correo = _correoController.text.trim();
+    final contrasena = _contrasenaController.text;
+
+    // POST /api/auth/registro: nombre, apellidos, correo y contraseña.
+    final creada = await _apiService.registrarUsuario(
+      _nombreController.text.trim(),
+      _apellidosController.text.trim(),
+      correo,
+      contrasena,
+    );
+    if (!mounted) return;
+    if (!creada) {
+      return _error(
+        'No pudimos crear la cuenta. Revisa tu conexión o prueba con '
+        'otro correo (puede que ya esté registrado).',
+      );
+    }
+
+    // La cuenta ya existe: se inicia sesión con los mismos datos.
     try {
-      final usuario = await _apiService.registrarCiudadano(
-        nombre: _nombreController.text.trim(),
-        correo: _correoController.text.trim(),
-        colonia: _colonia,
-        contrasena: _contrasenaController.text,
+      final sesion = SesionUsuario.desdeLogin(
+        await _apiService.login(correo, contrasena),
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('¡Bienvenido(a), ${usuario.nombre}!')),
+        SnackBar(content: Text('¡Bienvenido(a), ${sesion.nombre}!')),
       );
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => CiudadanoShell(usuario: usuario)),
+        MaterialPageRoute(builder: (_) => CiudadanoShell(usuario: sesion)),
         (_) => false,
       );
-    } on RegistroException catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      setState(() => _cargando = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.mensaje)));
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cuenta creada. Ahora inicia sesión.')),
+      );
     }
+  }
+
+  void _error(String mensaje) {
+    setState(() => _cargando = false);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(mensaje)));
   }
 
   @override
@@ -108,7 +132,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
                                   const SizedBox(height: 4),
                                   Text(
                                     'Crea tu cuenta para reportar y recibir '
-                                    'avisos de tu colonia',
+                                    'avisos de suministro',
                                     style: TextStyle(
                                       color: scheme.onSurfaceVariant,
                                     ),
@@ -125,13 +149,31 @@ class _RegistroScreenState extends State<RegistroScreen> {
                           controller: _nombreController,
                           textCapitalization: TextCapitalization.words,
                           textInputAction: TextInputAction.next,
-                          autofillHints: const [AutofillHints.name],
+                          autofillHints: const [AutofillHints.givenName],
+                          maxLength: 50,
                           decoration: const InputDecoration(
-                            labelText: 'Nombre completo',
+                            labelText: 'Nombre(s)',
+                            counterText: '',
                             prefixIcon: Icon(Icons.person_outline_rounded),
                           ),
-                          validator: (v) => (v == null || v.trim().length < 3)
+                          validator: (v) => (v == null || v.trim().length < 2)
                               ? 'Escribe tu nombre'
+                              : null,
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _apellidosController,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          autofillHints: const [AutofillHints.familyName],
+                          maxLength: 50,
+                          decoration: const InputDecoration(
+                            labelText: 'Apellidos',
+                            counterText: '',
+                            prefixIcon: Icon(Icons.badge_outlined),
+                          ),
+                          validator: (v) => (v == null || v.trim().length < 2)
+                              ? 'Escribe tus apellidos'
                               : null,
                         ),
                         const SizedBox(height: 14),
@@ -149,24 +191,11 @@ class _RegistroScreenState extends State<RegistroScreen> {
                             final valido = RegExp(
                               r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
                             ).hasMatch(correo);
-                            return valido ? null : 'Escribe un correo válido';
+                            if (!valido) return 'Escribe un correo válido';
+                            return correo.length > 150
+                                ? 'Máximo 150 caracteres'
+                                : null;
                           },
-                        ),
-                        const SizedBox(height: 14),
-                        DropdownButtonFormField<String>(
-                          initialValue: _colonia,
-                          decoration: const InputDecoration(
-                            labelText: 'Tu colonia',
-                            prefixIcon: Icon(Icons.map_outlined),
-                          ),
-                          items: coloniasDisponibles
-                              .map(
-                                (c) =>
-                                    DropdownMenuItem(value: c, child: Text(c)),
-                              )
-                              .toList(),
-                          onChanged: (v) =>
-                              setState(() => _colonia = v ?? _colonia),
                         ),
                         const SizedBox(height: 14),
                         TextFormField(
@@ -176,7 +205,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
                           autofillHints: const [AutofillHints.newPassword],
                           decoration: InputDecoration(
                             labelText: 'Contraseña',
-                            helperText: 'Mínimo 6 caracteres',
+                            helperText: 'Entre 8 y 64 caracteres',
                             prefixIcon: const Icon(Icons.lock_outline_rounded),
                             suffixIcon: IconButton(
                               tooltip: _ocultarContrasena
@@ -192,8 +221,9 @@ class _RegistroScreenState extends State<RegistroScreen> {
                               ),
                             ),
                           ),
-                          validator: (v) => (v == null || v.length < 6)
-                              ? 'Mínimo 6 caracteres'
+                          validator: (v) =>
+                              (v == null || v.length < 8 || v.length > 64)
+                              ? 'Debe tener entre 8 y 64 caracteres'
                               : null,
                         ),
                         const SizedBox(height: 14),

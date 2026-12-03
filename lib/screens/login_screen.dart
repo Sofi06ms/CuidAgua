@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../models/models.dart';
-import '../services/api_service.dart';
+import '../models/vista.dart';
+import '../services/api_config.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ilustraciones.dart';
 import 'admin/admin_shell.dart';
@@ -10,11 +10,14 @@ import 'registro_screen.dart';
 
 /// Inicio de sesión. Cada app usa el suyo:
 /// - Ciudadano (app móvil): diseño de celular siempre.
-/// - Administrador (panel web): dos columnas en pantallas anchas.
+/// - Panel web (personal y administradores): dos columnas en pantallas anchas.
+///
+/// El rol no se elige aquí: lo decide el backend (`datos.usuario.rol`) y cada
+/// app rechaza las cuentas que no le corresponden.
 class LoginScreen extends StatefulWidget {
-  final RolUsuario rol;
+  final bool panel;
 
-  const LoginScreen({super.key, this.rol = RolUsuario.ciudadano});
+  const LoginScreen({super.key, this.panel = false});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -22,18 +25,14 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  late final _correoController = TextEditingController(
-    text: _esAdmin ? 'admin@cuidagua.mx' : 'maria@correo.mx',
-  );
-  late final _contrasenaController = TextEditingController(
-    text: _esAdmin ? 'admin123' : '1234',
-  );
-  final _apiService = ApiService();
+  final _correoController = TextEditingController();
+  final _contrasenaController = TextEditingController();
+  final _apiService = crearApiService();
 
   bool _ocultarContrasena = true;
   bool _cargando = false;
 
-  bool get _esAdmin => widget.rol == RolUsuario.administrador;
+  bool get _esAdmin => widget.panel;
 
   @override
   void dispose() {
@@ -47,25 +46,39 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_formKey.currentState!.validate() || _cargando) return;
     setState(() => _cargando = true);
 
-    final usuario = await _apiService.iniciarSesion(
-      _correoController.text.trim(),
-      _contrasenaController.text,
-      widget.rol,
-    );
+    SesionUsuario? sesion;
+    String? error;
+    try {
+      final datos = await _apiService.login(
+        _correoController.text.trim(),
+        _contrasenaController.text,
+      );
+      sesion = SesionUsuario.desdeLogin(datos);
+      if (sesion.usaPanel != _esAdmin) {
+        error = _esAdmin
+            ? 'Esta cuenta es de ciudadano. Usa la app móvil de CuidAgua.'
+            : 'Esta cuenta es del personal. Entra desde el panel web.';
+      }
+    } catch (e) {
+      error = e.toString().contains('HTTP 401')
+          ? 'Correo o contraseña incorrectos'
+          : 'No pudimos conectar con el servidor. Intenta de nuevo.';
+    }
 
     if (!mounted) return;
     setState(() => _cargando = false);
 
-    if (usuario == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Correo o contraseña incorrectos')),
-      );
+    if (error != null || sesion == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error ?? 'Error inesperado')));
       return;
     }
 
+    final usuario = sesion;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => usuario.esAdmin
+        builder: (_) => usuario.usaPanel
             ? AdminShell(usuario: usuario)
             : CiudadanoShell(usuario: usuario),
       ),
@@ -201,8 +214,8 @@ class _LoginScreenState extends State<LoginScreen> {
               labelText: 'Correo electrónico',
               prefixIcon: Icon(Icons.mail_outline_rounded),
             ),
-            validator: (v) => (v == null || !v.contains('@'))
-                ? 'Escribe un correo válido'
+            validator: (v) => (v == null || v.trim().isEmpty)
+                ? 'Escribe tu correo'
                 : null,
           ),
           const SizedBox(height: 14),
@@ -226,7 +239,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             validator: (v) =>
-                (v == null || v.length < 4) ? 'Mínimo 4 caracteres' : null,
+                (v == null || v.isEmpty) ? 'Escribe tu contraseña' : null,
           ),
           const SizedBox(height: 22),
           FilledButton(
@@ -295,7 +308,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    _esAdmin ? 'Demo: admin@cuidagua.mx / admin123' : 'Demo: cualquier correo y contraseña de 4+ caracteres',
+                    _esAdmin
+                        ? 'Pruebas: admin1 / admin123 · personal1 / personal123'
+                        : 'Pruebas: ciudadano1 / ciudadano123',
                     style: TextStyle(
                       fontSize: 12.5,
                       color: scheme.onSecondaryContainer,

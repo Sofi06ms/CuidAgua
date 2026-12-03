@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
+import '../models/vista.dart';
 import '../services/api_service.dart';
 
 /// Hoja inferior con el formulario para enviar un reporte ciudadano.
 /// Devuelve `true` al cerrarse si el reporte se envió correctamente.
 class NuevoReporteSheet extends StatefulWidget {
   final ApiService apiService;
-  final Usuario usuario;
+  final SesionUsuario usuario;
   final TipoProblema? tipoInicial;
 
   const NuevoReporteSheet({
@@ -20,7 +21,7 @@ class NuevoReporteSheet extends StatefulWidget {
   static Future<bool?> mostrar(
     BuildContext context, {
     required ApiService api,
-    required Usuario usuario,
+    required SesionUsuario usuario,
     TipoProblema? tipoInicial,
   }) {
     return showModalBottomSheet<bool>(
@@ -47,25 +48,33 @@ class NuevoReporteSheet extends StatefulWidget {
 class _NuevoReporteSheetState extends State<NuevoReporteSheet> {
   final _formKey = GlobalKey<FormState>();
   final _descripcionController = TextEditingController();
-  final _ubicacionController = TextEditingController();
 
   TipoProblema? _tipo;
-  late String _colonia;
+  List<Zona>? _zonas;
+  int? _zonaId;
   bool _enviando = false;
 
   @override
   void initState() {
     super.initState();
     _tipo = widget.tipoInicial;
-    _colonia = coloniasDisponibles.contains(widget.usuario.colonia)
-        ? widget.usuario.colonia
-        : coloniasDisponibles.first;
+    _cargarZonas();
+  }
+
+  Future<void> _cargarZonas() async {
+    setState(() => _zonas = null);
+    try {
+      final zonas = await widget.apiService.obtenerZonas();
+      ZonasCache.guardar(zonas);
+      if (mounted) setState(() => _zonas = zonas);
+    } catch (_) {
+      if (mounted) setState(() => _zonas = const []);
+    }
   }
 
   @override
   void dispose() {
     _descripcionController.dispose();
-    _ubicacionController.dispose();
     super.dispose();
   }
 
@@ -75,15 +84,13 @@ class _NuevoReporteSheetState extends State<NuevoReporteSheet> {
 
     setState(() => _enviando = true);
     final messenger = ScaffoldMessenger.of(context);
-    final texto = _descripcionController.text.trim();
 
     try {
       final exito = await widget.apiService.enviarReporte(
-        texto.isEmpty ? _tipo!.etiqueta : texto,
-        _ubicacionController.text.trim(),
-        tipo: _tipo ?? TipoProblema.otro,
-        colonia: _colonia,
-        ciudadano: widget.usuario.nombre,
+        _descripcionController.text.trim(),
+        (_tipo ?? TipoProblema.otro).valorApi,
+        _zonaId!,
+        widget.usuario.accessToken,
       );
       if (!mounted) return;
 
@@ -127,7 +134,7 @@ class _NuevoReporteSheetState extends State<NuevoReporteSheet> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Cuéntanos qué pasa y dónde. Tu reporte ayuda a toda la colonia.',
+                'Cuéntanos qué pasa y dónde. Tu reporte ayuda a toda tu zona.',
                 style: TextStyle(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: 22),
@@ -208,48 +215,65 @@ class _NuevoReporteSheetState extends State<NuevoReporteSheet> {
               ),
               const SizedBox(height: 22),
 
-              const _Paso(numero: 2, texto: 'Describe el problema (opcional)'),
+              const _Paso(numero: 2, texto: 'Describe el problema'),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _descripcionController,
                 minLines: 2,
                 maxLines: 4,
-                maxLength: 250,
+                maxLength: 500,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(
                   hintText:
                       'Ej. Hay una fuga frente a la tienda desde la mañana',
                 ),
+                validator: (v) => (v == null || v.trim().length < 10)
+                    ? 'Describe el problema (mínimo 10 caracteres)'
+                    : null,
               ),
               const SizedBox(height: 10),
 
-              const _Paso(numero: 3, texto: '¿Dónde está?'),
+              const _Paso(numero: 3, texto: '¿En qué zona está?'),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: _colonia,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.map_outlined),
-                  labelText: 'Colonia',
+              if (_zonas == null)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: LinearProgressIndicator(),
+                )
+              else if (_zonas!.isEmpty)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'No pudimos cargar las zonas.',
+                        style: TextStyle(color: scheme.error),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _cargarZonas,
+                      child: const Text('Reintentar'),
+                    ),
+                  ],
+                )
+              else
+                DropdownButtonFormField<int>(
+                  initialValue: _zonaId,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.map_outlined),
+                    labelText: 'Zona',
+                  ),
+                  items: _zonas!
+                      .map(
+                        (z) => DropdownMenuItem(
+                          value: z.id,
+                          child: Text(z.nombre),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) => setState(() => _zonaId = v),
+                  validator: (v) =>
+                      v == null ? 'Indica la zona del problema' : null,
                 ),
-                items: coloniasDisponibles
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                    .toList(),
-                onChanged: (v) => setState(() => _colonia = v ?? _colonia),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _ubicacionController,
-                textCapitalization: TextCapitalization.words,
-                textInputAction: TextInputAction.done,
-                onFieldSubmitted: (_) => _enviar(),
-                decoration: const InputDecoration(
-                  labelText: 'Calle y número o referencia',
-                  prefixIcon: Icon(Icons.location_on_outlined),
-                ),
-                validator: (v) => (v == null || v.trim().isEmpty)
-                    ? 'Indica la ubicación del problema'
-                    : null,
-              ),
               const SizedBox(height: 24),
 
               FilledButton.icon(

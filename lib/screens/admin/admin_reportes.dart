@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 
 import '../../models/models.dart';
+import '../../models/vista.dart';
 import '../../services/api_service.dart';
 import '../../widgets/comunes.dart';
 import '../../widgets/estado_widgets.dart';
 import 'admin_shell.dart';
 
-/// Gestión de reportes: búsqueda, filtros y cambio de estado/prioridad.
+/// Gestión de reportes: búsqueda, filtros y cambio de estado.
 class AdminReportes extends StatefulWidget {
   final ApiService api;
+  final String token;
   final List<Reporte> reportes;
   final bool cargando;
   final Object? error;
@@ -17,6 +19,7 @@ class AdminReportes extends StatefulWidget {
   const AdminReportes({
     super.key,
     required this.api,
+    required this.token,
     required this.reportes,
     required this.cargando,
     required this.error,
@@ -42,27 +45,24 @@ class _AdminReportesState extends State<AdminReportes> {
   List<Reporte> get _filtrados {
     final q = _busqueda.text.trim().toLowerCase();
     return widget.reportes.where((r) {
-      if (_estado != null && r.estado != _estado) return false;
-      if (_prioridad != null && r.prioridad != _prioridad) return false;
+      if (_estado != null && r.estadoVista != _estado) return false;
+      if (_prioridad != null && r.prioridadVista != _prioridad) return false;
       if (_colonia != null && r.colonia != _colonia) return false;
       if (q.isEmpty) return true;
-      return r.descripcion.toLowerCase().contains(q) ||
-          r.ubicacion.toLowerCase().contains(q) ||
-          r.ciudadano.toLowerCase().contains(q) ||
+      return r.titulo.toLowerCase().contains(q) ||
+          r.colonia.toLowerCase().contains(q) ||
+          r.tipo.etiqueta.toLowerCase().contains(q) ||
           '#${r.id}'.contains(q);
     }).toList();
   }
 
-  Future<void> _actualizar(
-    Reporte r, {
-    EstadoReporte? estado,
-    Prioridad? prioridad,
-  }) async {
+  /// PATCH /api/reportes/{id}/estado con el token de la sesión.
+  Future<void> _actualizar(Reporte r, EstadoReporte estado) async {
     final messenger = ScaffoldMessenger.of(context);
-    final ok = await widget.api.actualizarReporte(
+    final ok = await widget.api.actualizarEstadoReporte(
       r.id,
-      estado: estado,
-      prioridad: prioridad,
+      estado.valorApi,
+      widget.token,
     );
     if (!mounted) return;
     messenger.showSnackBar(
@@ -78,14 +78,12 @@ class _AdminReportesState extends State<AdminReportes> {
   }
 
   Future<void> _abrirDetalle(Reporte r) async {
-    final resultado = await showDialog<(EstadoReporte, Prioridad)>(
+    final estado = await showDialog<EstadoReporte>(
       context: context,
       builder: (_) => _DetalleReporteDialog(reporte: r),
     );
-    if (resultado == null) return;
-    final (estado, prioridad) = resultado;
-    if (estado == r.estado && prioridad == r.prioridad) return;
-    await _actualizar(r, estado: estado, prioridad: prioridad);
+    if (estado == null || estado == r.estadoVista) return;
+    await _actualizar(r, estado);
   }
 
   void _limpiarFiltros() => setState(() {
@@ -107,7 +105,9 @@ class _AdminReportesState extends State<AdminReportes> {
 
     int contar(EstadoReporte? e) => e == null
         ? widget.reportes.length
-        : widget.reportes.where((r) => r.estado == e).length;
+        : widget.reportes.where((r) => r.estadoVista == e).length;
+    final zonas = {for (final r in widget.reportes) r.colonia}.toList()
+      ..sort();
 
     return AdminPagina(
       titulo: 'Reportes',
@@ -134,7 +134,7 @@ class _AdminReportesState extends State<AdminReportes> {
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
                           isDense: true,
-                          hintText: 'Buscar por descripción, calle, #id…',
+                          hintText: 'Buscar por folio, zona, categoría, #id…',
                           prefixIcon: const Icon(Icons.search_rounded),
                           suffixIcon: _busqueda.text.isEmpty
                               ? null
@@ -157,9 +157,9 @@ class _AdminReportesState extends State<AdminReportes> {
                     ),
                     _Selector<String>(
                       icono: Icons.map_outlined,
-                      etiqueta: 'Colonia',
+                      etiqueta: 'Zona',
                       valor: _colonia,
-                      opciones: {for (final c in coloniasDisponibles) c: c},
+                      opciones: {for (final c in zonas) c: c},
                       onChanged: (v) => setState(() => _colonia = v),
                     ),
                     if (hayFiltros)
@@ -229,7 +229,7 @@ class _AdminReportesState extends State<AdminReportes> {
                           ? _FilaTabla(
                               reporte: lista[i],
                               onTap: () => _abrirDetalle(lista[i]),
-                              onEstado: (e) => _actualizar(lista[i], estado: e),
+                              onEstado: (e) => _actualizar(lista[i], e),
                             )
                           : _FilaCompacta(
                               reporte: lista[i],
@@ -325,8 +325,8 @@ class _EncabezadoTabla extends StatelessWidget {
         children: [
           SizedBox(width: 56, child: Text('ID', style: estilo)),
           Expanded(flex: 4, child: Text('REPORTE', style: estilo)),
-          Expanded(flex: 2, child: Text('COLONIA', style: estilo)),
-          Expanded(flex: 2, child: Text('FECHA', style: estilo)),
+          Expanded(flex: 2, child: Text('ZONA', style: estilo)),
+          Expanded(flex: 2, child: Text('CATEGORÍA', style: estilo)),
           SizedBox(width: 90, child: Text('PRIORIDAD', style: estilo)),
           SizedBox(width: 150, child: Text('ESTADO', style: estilo)),
         ],
@@ -371,7 +371,7 @@ class _FilaTabla extends StatelessWidget {
                 children: [
                   IconoCirculo(
                     icono: reporte.tipo.icono,
-                    color: reporte.estado.color,
+                    color: reporte.estadoVista.color,
                     tamano: 40,
                   ),
                   const SizedBox(width: 10),
@@ -380,13 +380,13 @@ class _FilaTabla extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          reporte.descripcion,
+                          reporte.titulo,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                         Text(
-                          '${reporte.ubicacion} · ${reporte.ciudadano}',
+                          reporte.tipo.etiqueta,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -401,12 +401,14 @@ class _FilaTabla extends StatelessWidget {
               ),
             ),
             Expanded(flex: 2, child: Text(reporte.colonia)),
-            Expanded(flex: 2, child: Text(reporte.fecha)),
+            Expanded(flex: 2, child: Text(reporte.tipo.etiqueta)),
             SizedBox(
               width: 90,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: PrioridadChip(prioridad: reporte.prioridad),
+                child: reporte.prioridadVista == null
+                    ? const Text('—')
+                    : PrioridadChip(prioridad: reporte.prioridadVista!),
               ),
             ),
             SizedBox(
@@ -418,7 +420,9 @@ class _FilaTabla extends StatelessWidget {
                   for (final e in EstadoReporte.values)
                     PopupMenuItem(
                       value: e,
-                      enabled: e != reporte.estado,
+                      enabled:
+                          !reporte.estadoVista.esFinal &&
+                          e != reporte.estadoVista,
                       child: Row(
                         children: [
                           Icon(e.icono, size: 18, color: e.color),
@@ -431,7 +435,10 @@ class _FilaTabla extends StatelessWidget {
                 child: Row(
                   children: [
                     Flexible(
-                      child: EstadoChip(estado: reporte.estado, compacto: true),
+                      child: EstadoChip(
+                        estado: reporte.estadoVista,
+                        compacto: true,
+                      ),
                     ),
                     Icon(
                       Icons.arrow_drop_down_rounded,
@@ -466,7 +473,7 @@ class _FilaCompacta extends StatelessWidget {
           children: [
             IconoCirculo(
               icono: reporte.tipo.icono,
-              color: reporte.estado.color,
+              color: reporte.estadoVista.color,
               tamano: 46,
             ),
             const SizedBox(width: 12),
@@ -475,7 +482,7 @@ class _FilaCompacta extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '#${reporte.id} · ${reporte.colonia} · ${reporte.fecha}',
+                    '#${reporte.id} · ${reporte.colonia} · ${reporte.tipo.etiqueta}',
                     style: TextStyle(
                       fontSize: 12,
                       color: scheme.onSurfaceVariant,
@@ -483,7 +490,7 @@ class _FilaCompacta extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    reporte.descripcion,
+                    reporte.titulo,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600),
@@ -493,8 +500,9 @@ class _FilaCompacta extends StatelessWidget {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      EstadoChip(estado: reporte.estado, compacto: true),
-                      PrioridadChip(prioridad: reporte.prioridad),
+                      EstadoChip(estado: reporte.estadoVista, compacto: true),
+                      if (reporte.prioridadVista case final p?)
+                        PrioridadChip(prioridad: p),
                     ],
                   ),
                 ],
@@ -518,8 +526,7 @@ class _DetalleReporteDialog extends StatefulWidget {
 }
 
 class _DetalleReporteDialogState extends State<_DetalleReporteDialog> {
-  late EstadoReporte _estado = widget.reporte.estado;
-  late Prioridad _prioridad = widget.reporte.prioridad;
+  late EstadoReporte _estado = widget.reporte.estadoVista;
 
   @override
   Widget build(BuildContext context) {
@@ -553,7 +560,11 @@ class _DetalleReporteDialogState extends State<_DetalleReporteDialog> {
       titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
       title: Row(
         children: [
-          IconoCirculo(icono: r.tipo.icono, color: r.estado.color, tamano: 52),
+          IconoCirculo(
+            icono: r.tipo.icono,
+            color: r.estadoVista.color,
+            tamano: 52,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -567,7 +578,7 @@ class _DetalleReporteDialogState extends State<_DetalleReporteDialog> {
                   ),
                 ),
                 Text(
-                  r.descripcion,
+                  r.titulo,
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
@@ -586,10 +597,13 @@ class _DetalleReporteDialogState extends State<_DetalleReporteDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 8),
-              dato(Icons.location_on_outlined, 'Ubicación', r.ubicacion),
-              dato(Icons.map_outlined, 'Colonia', r.colonia),
-              dato(Icons.calendar_today_outlined, 'Fecha', r.fecha),
-              dato(Icons.person_outline_rounded, 'Ciudadano', r.ciudadano),
+              dato(Icons.map_outlined, 'Zona', r.colonia),
+              dato(Icons.category_outlined, 'Categoría', r.tipo.etiqueta),
+              dato(
+                Icons.flag_outlined,
+                'Prioridad',
+                r.prioridadVista?.etiqueta ?? 'Sin asignar',
+              ),
               const SizedBox(height: 12),
               SeguimientoReporte(estado: _estado),
               const SizedBox(height: 20),
@@ -607,28 +621,20 @@ class _DetalleReporteDialogState extends State<_DetalleReporteDialog> {
                       avatar: Icon(e.icono, size: 16, color: e.color),
                       label: Text(e.etiqueta),
                       selected: _estado == e,
-                      onSelected: (_) => setState(() => _estado = e),
+                      onSelected: r.estadoVista.esFinal
+                          ? null
+                          : (_) => setState(() => _estado = e),
                     ),
                 ],
               ),
-              const SizedBox(height: 16),
-              const Text(
-                'Prioridad',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              SegmentedButton<Prioridad>(
-                segments: [
-                  for (final p in Prioridad.values)
-                    ButtonSegment(
-                      value: p,
-                      label: Text(p.etiqueta),
-                      icon: Icon(Icons.flag_rounded, color: p.color),
-                    ),
-                ],
-                selected: {_prioridad},
-                onSelectionChanged: (s) => setState(() => _prioridad = s.first),
-              ),
+              if (r.estadoVista.esFinal)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Este reporte ya está cerrado y no cambia de estado.',
+                    style: TextStyle(color: scheme.onSurfaceVariant),
+                  ),
+                ),
             ],
           ),
         ),
@@ -640,7 +646,7 @@ class _DetalleReporteDialogState extends State<_DetalleReporteDialog> {
         ),
         FilledButton.icon(
           style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
-          onPressed: () => Navigator.pop(context, (_estado, _prioridad)),
+          onPressed: () => Navigator.pop(context, _estado),
           icon: const Icon(Icons.save_rounded),
           label: const Text('Guardar cambios'),
         ),

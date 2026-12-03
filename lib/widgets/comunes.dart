@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
+import '../models/vista.dart';
 import '../theme/app_theme.dart';
 import 'ilustraciones.dart';
 
@@ -919,13 +920,13 @@ class AvisoCard extends StatelessWidget {
     TipoAviso.corte => AppTheme.naranja,
     TipoAviso.bajaPresion => AppTheme.ambar,
     TipoAviso.mantenimiento => const Color(0xFF7B5CE0),
-    TipoAviso.restablecido => AppTheme.menta,
+    TipoAviso.restablecimiento => AppTheme.menta,
   };
 
   static IconData iconoDe(TipoAviso tipo) => switch (tipo) {
     TipoAviso.corte || TipoAviso.bajaPresion => Icons.warning_rounded,
     TipoAviso.mantenimiento => Icons.engineering_rounded,
-    TipoAviso.restablecido => Icons.check_circle_rounded,
+    TipoAviso.restablecimiento => Icons.check_circle_rounded,
   };
 
   @override
@@ -937,7 +938,7 @@ class AvisoCard extends StatelessWidget {
     final horario = Etiqueta(
       color: color,
       icono: Icons.calendar_month_rounded,
-      texto: aviso.horario,
+      texto: aviso.horarioVista,
     );
 
     return Card(
@@ -1042,8 +1043,15 @@ class SeguimientoReporte extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final actual = estado.index;
-    const etapas = EstadoReporte.values;
+    if (estado == EstadoReporte.rechazado) {
+      return Etiqueta(
+        color: estado.color,
+        icono: estado.icono,
+        texto: 'El reporte fue rechazado',
+      );
+    }
+    const etapas = EstadoReporte.etapas;
+    final actual = etapas.indexOf(estado);
     final activo = AppTheme.azul;
     final inactivo = context.esOscuro
         ? const Color(0xFF1E3358)

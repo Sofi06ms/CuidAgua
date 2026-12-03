@@ -368,6 +368,39 @@ Los parámetros iniciales de PostgreSQL son:
 
 Las credenciales se obtienen del archivo `.env` de cada integrante.
 
+## Ejecución del sistema completo (API + Flutter)
+
+### 1. Backend (rama `feature/api-pantallas-app`)
+
+El login (`/api/auth/login`) todavía no está en `develop`.
+
+```bash
+git checkout feature/api-pantallas-app
+cd backend
+docker-compose up -d --build
+```
+
+Si el puerto 5432 está ocupado, ejecutar `docker compose down` en la carpeta raíz.
+
+### 2. App Flutter (rama `feature/integraciones-asincronas_flutter`)
+
+En la carpeta de la app:
+
+```bash
+git checkout feature/integraciones-asincronas_flutter
+flutter pub get
+flutter run -d chrome --dart-define=DEMO_CORREO=<correo> --dart-define=DEMO_CONTRASENA=<contraseña>
+```
+
+Sin las dos variables, la app muestra los datos pero no permite enviar reportes.
+
+### Contrato de la API usada por Flutter
+
+- API: `http://localhost:8080/api`
+- `POST /api/auth/login`: `{ "correo": "...", "contrasena": "..." }`
+- `POST /api/reportes` (token Bearer): `descripcion`, `categoria`, `zonaId`; opcionales `latitud` y `longitud`.
+- Categorías: `fuga`, `tuberia_danada`, `falta_suministro`, `baja_presion`, `otro`.
+- `GET /api/reportes`, `/api/avisos` y `/api/zonas` devuelven `{ "exito", "mensaje", "datos": [...] }`.
 
 
 ## Documentación adicional

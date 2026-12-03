@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'models/models.dart';
 import 'screens/login_screen.dart';
 import 'theme/app_theme.dart';
 
@@ -22,7 +21,7 @@ class CuidAguaAdminApp extends StatelessWidget {
       title: 'CuidAgua · Panel administrativo',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      home: const LoginScreen(rol: RolUsuario.administrador),
+      home: const LoginScreen(panel: true),
     );
   }
 }

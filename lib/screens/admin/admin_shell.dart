@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../models/models.dart';
-import '../../services/api_service.dart';
+import '../../models/vista.dart';
+import '../../services/api_config.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/comunes.dart';
 import '../../widgets/navegacion.dart';
@@ -13,7 +14,7 @@ import 'admin_reportes.dart';
 /// Panel web del administrador: barra lateral en pantallas anchas,
 /// barra inferior flotante si la ventana es angosta.
 class AdminShell extends StatefulWidget {
-  final Usuario usuario;
+  final SesionUsuario usuario;
 
   const AdminShell({super.key, required this.usuario});
 
@@ -22,7 +23,7 @@ class AdminShell extends StatefulWidget {
 }
 
 class _AdminShellState extends State<AdminShell> {
-  final _api = ApiService();
+  final _api = crearApiService();
 
   int _seccion = 0;
   bool _cargando = true;
@@ -52,6 +53,9 @@ class _AdminShellState extends State<AdminShell> {
         _api.consultarReportes(),
         _api.obtenerAvisosSuministro(),
       ]);
+      try {
+        ZonasCache.guardar(await _api.obtenerZonas());
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _reportes = res[0] as List<Reporte>;
@@ -67,20 +71,21 @@ class _AdminShellState extends State<AdminShell> {
   void _cerrarSesion() {
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
-        builder: (_) => const LoginScreen(rol: RolUsuario.administrador),
+        builder: (_) => const LoginScreen(panel: true),
       ),
       (_) => false,
     );
   }
 
   int get _pendientes =>
-      _reportes.where((r) => r.estado == EstadoReporte.pendiente).length;
+      _reportes.where((r) => r.estadoVista == EstadoReporte.pendiente).length;
 
   Widget _contenido() {
     switch (_seccion) {
       case 1:
         return AdminReportes(
           api: _api,
+          token: widget.usuario.accessToken,
           reportes: _reportes,
           cargando: _cargando,
           error: _error,

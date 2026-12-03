@@ -6,11 +6,14 @@ import com.cuidagua.api.aviso.dto.AvisoResponse;
 import com.cuidagua.api.aviso.entity.Aviso;
 import com.cuidagua.api.aviso.repository.AvisoRepository;
 import com.cuidagua.api.aviso.specification.AvisoSpecifications;
+import com.cuidagua.api.colonia.entity.Colonia;
+import com.cuidagua.api.colonia.service.ColoniaService;
 import com.cuidagua.api.common.exception.RecursoNoEncontradoException;
 import com.cuidagua.api.common.exception.ReglaNegocioException;
 import com.cuidagua.api.common.util.TextoUtils;
 import com.cuidagua.api.usuario.dto.UsuarioToken;
 import com.cuidagua.api.usuario.service.UsuarioService;
+import com.cuidagua.api.zona.entity.Zona;
 import com.cuidagua.api.zona.service.ZonaService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
@@ -29,6 +32,7 @@ public class AvisoService {
     private final AvisoRepository avisoRepository;
     private final UsuarioService usuarioService;
     private final ZonaService zonaService;
+    private final ColoniaService coloniaService;
 
     /**
      * Publica un aviso de suministro.
@@ -70,11 +74,21 @@ public class AvisoService {
     }
 
     private void aplicarDatos(Aviso aviso, AvisoRequest request) {
-        if (request.fechaInicio() != null && !request.fechaInicio().isBefore(request.fechaRestablecimiento())) {
+        if (request.fechaInicio() != null && request.fechaRestablecimiento() != null
+                && !request.fechaInicio().isBefore(request.fechaRestablecimiento())) {
             throw new ReglaNegocioException("fechaInicio",
                     "La fecha de inicio debe ser anterior a la fecha de restablecimiento");
         }
-        aviso.setZona(request.zonaId() == null ? null : zonaService.buscarParaSolicitud(request.zonaId()));
+        Colonia colonia = coloniaService.buscarParaSolicitud(request.coloniaId(), request.colonia(),
+                request.coloniaId() != null ? "coloniaId" : "colonia");
+        Zona zona = request.zonaId() == null ? null : zonaService.buscarParaSolicitud(request.zonaId());
+        if (colonia != null && zona != null && !colonia.getZona().getId().equals(zona.getId())) {
+            throw new ReglaNegocioException("colonia", "La colonia " + colonia.getNombre()
+                    + " no pertenece a la zona " + zona.getNombreZona());
+        }
+        aviso.setColonia(colonia);
+        aviso.setZona(colonia != null ? colonia.getZona() : zona);
+        aviso.setHorario(TextoUtils.limpiar(request.horario()));
         aviso.setTitulo(TextoUtils.limpiar(request.titulo()));
         aviso.setMensaje(TextoUtils.limpiar(request.mensaje()));
         aviso.setTipo(request.tipo());

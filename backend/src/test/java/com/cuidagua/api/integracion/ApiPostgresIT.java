@@ -225,10 +225,23 @@ class ApiPostgresIT {
     void obtenerReportePorIdYReporteInexistente() throws Exception {
         int id = crearReporte("fuga", ZONA_CENTRO);
 
+        // Consulta pública: resumen anonimizado, sin datos del ciudadano
         mockMvc.perform(get("/api/reportes/{id}", id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.datos.id").value(id))
+                .andExpect(jsonPath("$.datos.usuario").doesNotExist())
+                .andExpect(jsonPath("$.datos.descripcion").doesNotExist());
+
+        // El panel (PERSONAL o ADMIN) ve el reporte completo
+        mockMvc.perform(get("/api/reportes/{id}", id).with(PERSONAL1))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.datos.usuario").value("Nombre ciudadano1"));
+        mockMvc.perform(get("/api/reportes").with(ADMIN1))
+                .andExpect(jsonPath("$.datos[0].usuario").value("Nombre ciudadano1"));
+
+        // Un ciudadano con token también recibe solo el resumen
+        mockMvc.perform(get("/api/reportes/{id}", id).with(CIUDADANO1))
+                .andExpect(jsonPath("$.datos.usuario").doesNotExist());
 
         mockMvc.perform(get("/api/reportes/{id}", id + 1000))
                 .andExpect(status().isNotFound())
@@ -436,6 +449,99 @@ class ApiPostgresIT {
     }
 
     // ---------------------------------------------------------------- Utilidades
+
+    // ---------------------------------------------------------------- Pantallas de la app (V3)
+
+    @Test
+    void coloniasDelCatalogoDeV3ConSuZona() throws Exception {
+        mockMvc.perform(get("/api/colonias"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.datos", hasSize(5)))
+                .andExpect(jsonPath("$.datos[*].nombre",
+                        contains("Centro", "Del Valle", "Jardines", "Las Flores", "San Rafael")));
+        mockMvc.perform(get("/api/colonias").param("zonaId", String.valueOf(ZONA_NORTE)))
+                .andExpect(jsonPath("$.datos[*].nombre", contains("Del Valle", "Las Flores")));
+    }
+
+    @Test
+    void reporteConElFormatoDeLaAppGuardaColoniaZonaUbicacionYPrioridad() throws Exception {
+        MvcResult resultado = mockMvc.perform(post("/api/reportes").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"descripcion": "Agua turbia", "ubicacion": "Privada Olivos #8",
+                                 "tipo": "AGUATURBIA", "colonia": "Centro"}""")
+                        .with(CIUDADANO1))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.datos.colonia").value("Centro"))
+                .andExpect(jsonPath("$.datos.zona.nombre").value("Zona Centro"))
+                .andExpect(jsonPath("$.datos.prioridad").value("media"))
+                .andReturn();
+
+        Map<String, Object> fila = jdbc.queryForMap("SELECT r.categoria, r.zona_id, r.ubicacion, r.prioridad, "
+                + "c.nombre AS colonia FROM reportes r JOIN colonias c ON c.id = r.colonia_id WHERE r.id = ?",
+                idDe(resultado));
+        assertThat(fila)
+                .containsEntry("categoria", "agua_turbia")
+                .containsEntry("zona_id", ZONA_CENTRO)
+                .containsEntry("ubicacion", "Privada Olivos #8")
+                .containsEntry("prioridad", "media")
+                .containsEntry("colonia", "Centro");
+    }
+
+    @Test
+    void elPanelCambiaEstadoYPrioridadYQuedaEnElHistorial() throws Exception {
+        int id = crearReporte("drenaje", ZONA_SUR);
+
+        mockMvc.perform(patch("/api/reportes/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"estado\": \"EN_PROCESO\", \"prioridad\": \"ALTA\"}")
+                        .with(ADMIN1))
+                .andExpect(status().isOk());
+        // Mismo estado, otra prioridad: no es un cambio de estado.
+        mockMvc.perform(patch("/api/reportes/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"estado\": \"en_proceso\", \"prioridad\": \"baja\"}")
+                        .with(PERSONAL1))
+                .andExpect(status().isOk());
+
+        assertThat(jdbc.queryForMap("SELECT estado, prioridad FROM reportes WHERE id = ?", id))
+                .containsEntry("estado", "en_proceso")
+                .containsEntry("prioridad", "baja");
+        assertThat(jdbc.queryForList("SELECT estado_nuevo FROM historial_estados WHERE reporte_id = ? ORDER BY id",
+                String.class, id)).containsExactly("pendiente", "en_proceso");
+
+        mockMvc.perform(patch("/api/reportes/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"estado\": \"pendiente\"}")
+                        .with(ADMIN1))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void avisoConColoniaYHorarioSinFechaQuedaVigenteYSeFiltraPorZona() throws Exception {
+        MvcResult resultado = mockMvc.perform(post("/api/avisos").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"titulo": "Corte programado", "detalle": "Sustitución de válvula",
+                                 "coloniaAfectada": "Las Flores", "tipo": "CORTE",
+                                 "horario": "Jue 20 nov · 08:00 – 14:00"}""")
+                        .with(ADMIN1))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.datos.horario").value("Jue 20 nov · 08:00 – 14:00"))
+                .andExpect(jsonPath("$.datos.coloniaAfectada").value("Las Flores"))
+                .andExpect(jsonPath("$.datos.vigente").value(true))
+                .andReturn();
+        int id = idDe(resultado);
+
+        Map<String, Object> fila = jdbc.queryForMap("SELECT a.zona_id, a.horario, a.fecha_restablecimiento, "
+                + "c.nombre AS colonia FROM avisos a JOIN colonias c ON c.id = a.colonia_id WHERE a.id = ?", id);
+        assertThat(fila)
+                .containsEntry("zona_id", ZONA_NORTE)
+                .containsEntry("horario", "Jue 20 nov · 08:00 – 14:00")
+                .containsEntry("colonia", "Las Flores");
+        assertThat(fila.get("fecha_restablecimiento")).isNull();
+
+        mockMvc.perform(get("/api/avisos").param("vigentes", "true").param("zonaId", String.valueOf(ZONA_NORTE)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.datos[*].id", contains(id)));
+        mockMvc.perform(get("/api/avisos").param("vigentes", "false"))
+                .andExpect(jsonPath("$.datos", hasSize(0)));
+    }
 
     private int crearReporte(String categoria, int zonaId) throws Exception {
         MvcResult resultado = mockMvc.perform(post("/api/reportes").contentType(MediaType.APPLICATION_JSON)

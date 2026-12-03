@@ -6,7 +6,10 @@ import com.cuidagua.api.auth.dto.SesionResponse;
 import com.cuidagua.api.auth.keycloak.KeycloakClient;
 import com.cuidagua.api.auth.keycloak.NuevoUsuarioKeycloak;
 import com.cuidagua.api.auth.keycloak.TokenKeycloak;
+import com.cuidagua.api.colonia.entity.Colonia;
+import com.cuidagua.api.colonia.service.ColoniaService;
 import com.cuidagua.api.common.exception.ConflictoException;
+import com.cuidagua.api.common.exception.ReglaNegocioException;
 import com.cuidagua.api.common.exception.ServicioNoDisponibleException;
 import com.cuidagua.api.usuario.dto.UsuarioToken;
 import com.cuidagua.api.usuario.entity.RolUsuario;
@@ -37,6 +40,7 @@ class AuthServiceTest {
     private KeycloakClient keycloak;
     private JwtDecoder jwtDecoder;
     private UsuarioService usuarioService;
+    private ColoniaService coloniaService;
     private AuthService authService;
 
     private static final TokenKeycloak TOKEN = new TokenKeycloak("acceso", 1800, "refresh", 3600, "Bearer");
@@ -46,7 +50,8 @@ class AuthServiceTest {
         keycloak = mock(KeycloakClient.class);
         jwtDecoder = mock(JwtDecoder.class);
         usuarioService = mock(UsuarioService.class);
-        authService = new AuthService(keycloak, jwtDecoder, usuarioService);
+        coloniaService = mock(ColoniaService.class);
+        authService = new AuthService(keycloak, jwtDecoder, usuarioService, coloniaService);
     }
 
     private static Jwt jwt() {
@@ -98,12 +103,42 @@ class AuthServiceTest {
         when(usuarioService.sincronizar(any(UsuarioToken.class))).thenReturn(usuario());
 
         SesionResponse sesion = authService.registrar(
-                new RegistroRequest("María", "González", "maria@correo.com", "secreta123"));
+                new RegistroRequest("María", "González", "maria@correo.com", "secreta123", null, null));
 
         verify(keycloak).crearUsuario(
                 eq(new NuevoUsuarioKeycloak("María", "González", "maria@correo.com", "secreta123")),
                 eq("CIUDADANO"));
         assertThat(sesion.accessToken()).isEqualTo("acceso");
+    }
+
+    @Test
+    void registrarConNombreCompletoYColoniaSeparaApellidosYGuardaLaColonia() {
+        Colonia centro = new Colonia();
+        centro.setId(1);
+        centro.setNombre("Centro");
+        Usuario conColonia = usuario();
+        conColonia.setColonia(centro);
+        when(coloniaService.buscarParaSolicitud(null, "Centro", "colonia")).thenReturn(centro);
+        when(keycloak.iniciarSesion("maria@correo.com", "secreta123")).thenReturn(TOKEN);
+        when(jwtDecoder.decode("acceso")).thenReturn(jwt());
+        when(usuarioService.sincronizar(any(UsuarioToken.class))).thenReturn(usuario());
+        when(usuarioService.asignarColonia(any(Usuario.class), eq(centro))).thenReturn(conColonia);
+
+        SesionResponse sesion = authService.registrar(
+                new RegistroRequest("María González López", null, "maria@correo.com", "secreta123", null, "Centro"));
+
+        verify(keycloak).crearUsuario(
+                eq(new NuevoUsuarioKeycloak("María", "González López", "maria@correo.com", "secreta123")),
+                eq("CIUDADANO"));
+        assertThat(sesion.usuario().colonia()).isEqualTo("Centro");
+    }
+
+    @Test
+    void registrarConUnaSolaPalabraSinApellidosNoCreaLaCuenta() {
+        assertThatThrownBy(() -> authService.registrar(
+                new RegistroRequest("María", null, "maria@correo.com", "secreta123", null, null)))
+                .isInstanceOf(ReglaNegocioException.class);
+        verifyNoInteractions(keycloak);
     }
 
     @Test
@@ -125,7 +160,7 @@ class AuthServiceTest {
                 .thenThrow(new ConflictoException("correo", "El correo ya está registrado con otra cuenta"));
 
         assertThatThrownBy(() -> authService.registrar(
-                new RegistroRequest("María", "González", "maria@correo.com", "secreta123")))
+                new RegistroRequest("María", "González", "maria@correo.com", "secreta123", null, null)))
                 .isInstanceOf(ConflictoException.class);
         verify(keycloak).eliminarCuentaIncompleta("cuenta-nueva");
     }

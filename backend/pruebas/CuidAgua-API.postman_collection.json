@@ -516,7 +516,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"descripcion\": \"Corta\",\n  \"latitud\": 120,\n  \"longitud\": -200,\n  \"evidencias\": [\n    \"no-es-url\"\n  ]\n}"
+              "raw": "{\n  \"descripcion\": \"No\",\n  \"latitud\": 120,\n  \"longitud\": -200,\n  \"evidencias\": [\n    \"no-es-url\"\n  ]\n}"
             },
             "url": "{{baseUrl}}/api/reportes"
           }
@@ -911,8 +911,8 @@
                   "pm.test('Incluye todos los estados y categorías', function () {",
                   "  pm.response.to.have.status(200);",
                   "  const d = pm.response.json().datos;",
-                  "  pm.expect(d.porEstado).to.have.all.keys('pendiente', 'en_revision', 'resuelto', 'rechazado');",
-                  "  pm.expect(d.porCategoria).to.have.all.keys('fuga', 'tuberia_danada', 'falta_suministro', 'baja_presion', 'otro');",
+                  "  pm.expect(d.porEstado).to.have.all.keys('pendiente', 'en_revision', 'en_proceso', 'resuelto', 'rechazado');",
+                  "  pm.expect(d.porCategoria).to.have.all.keys('fuga', 'tuberia_danada', 'falta_suministro', 'baja_presion', 'agua_turbia', 'drenaje', 'otro');",
                   "});"
                 ]
               }
@@ -1237,6 +1237,342 @@
           }
         }
       ]
+    },
+    {
+      "name": "5. Pantallas de la app (ciudadano y panel)",
+      "item": [
+        {
+          "name": "Listar colonias (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Devuelve las 5 colonias con su zona', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().datos;",
+                  "  pm.expect(d.length).to.eql(5);",
+                  "  pm.expect(d[0].zona.nombre).to.match(/^Zona /);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/colonias"
+          }
+        },
+        {
+          "name": "Registro con nombre completo y colonia (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('correoApp', 'app' + Date.now() + '@correo.com');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Crea la cuenta con su colonia', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const u = pm.response.json().datos.usuario;",
+                  "  pm.expect(u.colonia).to.eql('Centro');",
+                  "  pm.expect(u.nombre).to.eql('María González López');",
+                  "  pm.expect(u.rol).to.eql('ciudadano');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/registro",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"María González López\",\n  \"correo\": \"{{correoApp}}\",\n  \"colonia\": \"Centro\",\n  \"contrasena\": \"secreta123\",\n  \"rol\": \"CIUDADANO\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Crear reporte con el formato de la app (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Acepta tipo en mayúsculas, colonia y ubicación', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const d = pm.response.json().datos;",
+                  "  pm.expect(d.categoria).to.eql('agua_turbia');",
+                  "  pm.expect(d.colonia).to.eql('Centro');",
+                  "  pm.expect(d.zona.nombre).to.eql('Zona Centro');",
+                  "  pm.expect(d.ubicacion).to.eql('Privada Olivos #8');",
+                  "  pm.expect(d.prioridad).to.eql('media');",
+                  "  pm.expect(d.fecha).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                  "});",
+                  "pm.collectionVariables.set('reporteAppId', pm.response.json().datos.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCiudadano}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/reportes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"descripcion\": \"El agua sale color café por las mañanas\",\n  \"ubicacion\": \"Privada Olivos #8\",\n  \"tipo\": \"AGUATURBIA\",\n  \"colonia\": \"Centro\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Admin: estado EN_PROCESO y prioridad ALTA (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Cambia estado y prioridad', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().datos;",
+                  "  pm.expect(d.estado).to.eql('en_proceso');",
+                  "  pm.expect(d.prioridad).to.eql('alta');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/reportes/{{reporteAppId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"EN_PROCESO\",\n  \"prioridad\": \"ALTA\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Admin: mismo estado, solo prioridad (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('No da 409 si el estado no cambia', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().datos.prioridad).to.eql('baja');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/reportes/{{reporteAppId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"EN_PROCESO\",\n  \"prioridad\": \"BAJA\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Ciudadano no puede actualizar reportes (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCiudadano}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/reportes/{{reporteAppId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"prioridad\": \"ALTA\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Admin: publicar aviso con el formato del panel (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Acepta detalle, coloniaAfectada y horario en texto', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const d = pm.response.json().datos;",
+                  "  pm.expect(d.tipo).to.eql('corte');",
+                  "  pm.expect(d.detalle).to.eql('Sustitución de válvula en la red principal.');",
+                  "  pm.expect(d.coloniaAfectada).to.eql('Centro');",
+                  "  pm.expect(d.horario).to.eql('Jue 20 nov · 08:00 – 14:00');",
+                  "  pm.expect(d.vigente).to.eql(true);",
+                  "});",
+                  "pm.collectionVariables.set('avisoAppId', pm.response.json().datos.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/avisos",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Corte programado\",\n  \"detalle\": \"Sustitución de válvula en la red principal.\",\n  \"coloniaAfectada\": \"Centro\",\n  \"tipo\": \"CORTE\",\n  \"horario\": \"Jue 20 nov · 08:00 – 14:00\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Avisos vigentes incluyen el de solo horario (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Aparece el aviso del panel', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const id = Number(pm.collectionVariables.get('avisoAppId'));",
+                  "  pm.expect(pm.response.json().datos.some(a => a.id === id)).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/avisos?vigentes=true"
+          }
+        },
+        {
+          "name": "Admin: eliminar el aviso del panel",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Elimina el aviso', function () { pm.expect([200, 204]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/avisos/{{avisoAppId}}"
+          }
+        },
+        {
+          "name": "Resumen incluye en_proceso y categorías nuevas (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trae en_proceso, agua_turbia y drenaje', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().datos;",
+                  "  pm.expect(d.porEstado).to.have.property('en_proceso');",
+                  "  pm.expect(d.porCategoria).to.have.property('agua_turbia');",
+                  "  pm.expect(d.porCategoria).to.have.property('drenaje');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/reportes/resumen"
+          }
+        }
+      ]
     }
   ],
   "variable": [
@@ -1278,6 +1614,18 @@
     },
     {
       "key": "correoNuevo",
+      "value": ""
+    },
+    {
+      "key": "reporteAppId",
+      "value": ""
+    },
+    {
+      "key": "avisoAppId",
+      "value": ""
+    },
+    {
+      "key": "correoApp",
       "value": ""
     }
   ]

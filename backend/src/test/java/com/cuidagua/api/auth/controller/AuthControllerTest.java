@@ -44,7 +44,7 @@ class AuthControllerTest {
 
     private static SesionResponse sesion(RolUsuario rol) {
         return new SesionResponse("token-acceso", "Bearer", 1800, "token-refresh", 1800,
-                new UsuarioResponse(5, "Carla Ciudadana", "ciudadano1@cuidagua.local", rol));
+                new UsuarioResponse(5, "Carla Ciudadana", "ciudadano1@cuidagua.local", rol, 1, "Centro"));
     }
 
     @Test
@@ -141,11 +141,11 @@ class AuthControllerTest {
         mockMvc.perform(post("/api/auth/registro").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"nombre":"María","apellidos":"González","correo":"no-es-correo",
-                                 "contrasena":"corta"}"""))
+                                 "contrasena":"123"}"""))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errores.correo").value("El correo no es válido"))
                 .andExpect(jsonPath("$.errores.contrasena")
-                        .value("La contraseña debe tener entre 8 y 64 caracteres"));
+                        .value("La contraseña debe tener entre 6 y 64 caracteres"));
 
         verifyNoInteractions(authService);
     }

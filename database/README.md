@@ -7,6 +7,7 @@ PostgreSQL 16. Aquí está todo lo de la base de datos del proyecto: el esquema 
 | [`cuidagua_db.sql`](cuidagua_db.sql) | Esquema completo: 8 tablas, restricciones, índices, secuencia del folio y catálogos (zonas y colonias). |
 | [`datos_prueba.sql`](datos_prueba.sql) | Datos de ejemplo: 5 usuarios (uno por rol + demo de la app), 7 reportes, historial, asignaciones, evidencias y 4 avisos. |
 | [`consultas.sql`](consultas.sql) | Las consultas de cada pantalla (app del ciudadano, panel del administrador y avisos). Las que modifican datos terminan en `ROLLBACK`. |
+| [`pruebas/validar_bd.sh`](pruebas/validar_bd.sh) | Validación automática: compara el esquema con Flyway y prueba los datos y las consultas (ver sección 6). |
 
 ## 1. Una sola fuente de verdad
 
@@ -216,6 +217,7 @@ docker compose up -d db
 **2. Crear la base de prueba y cargar el esquema y los datos**
 ```
 docker compose exec db createdb -U cuidagua cuidagua_demo
+docker compose exec db rm -rf /tmp/database
 docker compose cp ../database db:/tmp/database
 docker compose exec db psql -U cuidagua -d cuidagua_demo -f /tmp/database/cuidagua_db.sql
 docker compose exec db psql -U cuidagua -d cuidagua_demo -f /tmp/database/datos_prueba.sql
@@ -255,7 +257,30 @@ docker compose exec db pg_restore -U cuidagua -d cuidagua_restaurada /tmp/respal
 
 > No usar `docker compose down -v`: borra el volumen `pgdata` y con él todos los datos.
 
-## 6. Seguridad
+## 6. Validación automática
+
+[`pruebas/validar_bd.sh`](pruebas/validar_bd.sh) comprueba todo de un jalón, en bases de prueba que crea y borra solo (`val_flyway`, `val_script`, `val_datos`):
+
+1. **Esquema:** aplica Flyway V1 → V2 → V3 en una base y `cuidagua_db.sql` en otra, y compara tablas, columnas (tipo, tamaño, nulos y valor por defecto), restricciones, llaves foráneas, índices, secuencias, catálogos de zonas y colonias, y el `pg_dump --schema-only` completo.
+2. **Datos:** carga `datos_prueba.sql` en una tercera base.
+3. **Consultas:** corre `consultas.sql` y revisa que los conteos de todas las tablas no cambien (las consultas que modifican datos terminan en `ROLLBACK`).
+
+Si algo es diferente, lo muestra y termina con error.
+
+**En GitHub** corre solo en cada PR que cambie `database/` o las migraciones (workflow **Database CI**, `.github/workflows/database-ci.yml`).
+
+**En tu computadora**, desde la carpeta `backend` (no toca la base de la API):
+```
+docker compose up -d db
+docker compose exec db rm -rf /tmp/validacion
+docker compose exec db mkdir -p /tmp/validacion
+docker compose cp src/main/resources/db/migration db:/tmp/validacion/migration
+docker compose cp ../database db:/tmp/validacion/database
+docker compose exec -e PGUSER=cuidagua db bash /tmp/validacion/database/pruebas/validar_bd.sh /tmp/validacion/migration /tmp/validacion/database
+```
+Debe terminar con `RESULTADO: VALIDACIÓN EXITOSA`.
+
+## 7. Seguridad
 
 - Las contraseñas **no** se guardan en esta base: las maneja Keycloak.
 - La consulta pública de reportes (`GET /api/reportes` sin sesión) no expone nombre, descripción, dirección, coordenadas ni evidencias. Solo el panel (ADMIN o PERSONAL) ve el reporte completo.

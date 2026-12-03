@@ -1,0 +1,62 @@
+name: Database CI
+
+# Valida que database/cuidagua_db.sql sea igual al esquema de las migraciones
+# Flyway, que datos_prueba.sql cargue y que consultas.sql corra sin dejar cambios.
+on:
+  pull_request:
+    branches:
+      - develop
+      - main
+    paths:
+      - "database/**"
+      - "backend/src/main/resources/db/migration/**"
+      - ".github/workflows/database-ci.yml"
+  push:
+    branches:
+      - develop
+      - main
+    paths:
+      - "database/**"
+      - "backend/src/main/resources/db/migration/**"
+      - ".github/workflows/database-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validar:
+    name: Esquema, datos y consultas (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Las herramientas (psql, pg_dump) son de la misma versión que el servidor.
+    container: postgres:16
+    services:
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cuidagua
+          POSTGRES_PASSWORD: cuidagua
+          POSTGRES_DB: cuidagua
+        options: >-
+          --health-cmd "pg_isready -U cuidagua -d cuidagua"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: db
+      PGUSER: cuidagua
+      PGPASSWORD: cuidagua
+      PGDATABASE: cuidagua
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Validar base de datos
+        run: >-
+          bash database/pruebas/validar_bd.sh
+          backend/src/main/resources/db/migration
+          database

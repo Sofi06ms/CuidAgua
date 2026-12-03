@@ -8,46 +8,40 @@ import '../models/models.dart';
 
 class ApiService {
   final String baseUrl;
-  final String keycloakUrl;
   final bool useMockData;
   final http.Client _client;
 
   ApiService({
     String? baseUrl,
-    String? keycloakUrl,
     this.useMockData = false,
     http.Client? client,
   })  : baseUrl = baseUrl ??
             (kIsWeb
                 ? 'http://localhost:8080/api'
                 : 'http://10.0.2.2:8080/api'),
-        keycloakUrl = keycloakUrl ??
-            (kIsWeb
-                ? 'http://localhost:8180'
-                : 'http://10.0.2.2:8180'),
         _client = client ?? http.Client();
 
-  // Pide un token a Keycloak con el usuario de prueba (credenciales escolares)
+  // 1. OBTENER TOKEN (Nuevo login de Alonso)
   Future<String> _obtenerToken() async {
     final response = await _client.post(
-      Uri.parse('$keycloakUrl/realms/cuidagua/protocol/openid-connect/token'),
-      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-      body: {
-        'client_id': 'cuidagua-app',
-        'username': 'ciudadano1',
-        'password': 'ciudadano123',
-        'grant_type': 'password',
-      },
+      Uri.parse('$baseUrl/auth/login'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'correo': 'maria@correo.mx',
+        'password': '1234',
+      }),
     ).timeout(const Duration(seconds: 10));
 
     if (response.statusCode != 200) {
-      throw Exception('Keycloak ${response.statusCode}: ${response.body}');
+      throw Exception('Error en login: ${response.body}');
     }
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    return data['access_token'] as String;
+    
+    final Map<String, dynamic> data = jsonDecode(response.body);
+    // La API de Alonso devuelve el token dentro de "datos" -> "accessToken"
+    return data['datos']['accessToken']; 
   }
 
-  // 1. ENVIAR REPORTE (POST con token Bearer). Lanza excepción con el detalle si falla.
+  // 2. ENVIAR REPORTE (POST con token Bearer)
   Future<bool> enviarReporte(
     String descripcion,
     String categoria,
@@ -94,7 +88,7 @@ class ApiService {
     }
   }
 
-  // 2. CONSULTAR REPORTES (GET)
+  // 3. CONSULTAR REPORTES (GET)
   Future<List<Reporte>> consultarReportes() async {
     if (useMockData) {
       await Future.delayed(const Duration(seconds: 2));
@@ -124,7 +118,7 @@ class ApiService {
     }
   }
 
-  // 3. OBTENER AVISOS DE SUMINISTRO (GET)
+  // 4. OBTENER AVISOS DE SUMINISTRO (GET)
   Future<List<AvisoSuministro>> obtenerAvisosSuministro() async {
     if (useMockData) {
       await Future.delayed(const Duration(seconds: 1));
@@ -154,7 +148,7 @@ class ApiService {
     }
   }
 
-  // 4. OBTENER ZONAS (GET). Si la ruta no responde, usa las zonas por defecto.
+  // 5. OBTENER ZONAS (GET). Si la ruta no responde, usa las zonas por defecto.
   Future<List<Zona>> obtenerZonas() async {
     final porDefecto = [
       Zona(id: 1, nombre: 'Zona Norte'),

@@ -10,7 +10,7 @@ API REST que recibe y procesa las solicitudes de la app Flutter de CuidAgua: **r
 | Autenticación  | Keycloak 26 (tokens JWT, OAuth2 Resource Server) |
 | Entorno de desarrollo | GitHub Codespaces / Dev Containers    |
 
-El esquema de base de datos es el **diseño oficial del equipo** (rol de base de datos, `database/cuidagua_db.sql` de la rama `feature/base-de-datos_postgresql`). El backend se adapta a ese diseño. Ver la [sección 7](#7-base-de-datos).
+El esquema que utiliza la API se crea y evoluciona mediante las migraciones **Flyway** ubicadas en `src/main/resources/db/migration/`. El script `database/cuidagua_db.sql` pertenece a una configuración heredada e independiente; no debe ejecutarse sobre la base administrada por Flyway. Ver la [sección 7](#7-base-de-datos).
 
 ---
 
@@ -134,7 +134,7 @@ En la terminal del Codespace (ya estás en la carpeta `backend`):
 mvn spring-boot:run
 ```
 
-Al arrancar, Flyway aplica las migraciones V1 y V2 si faltan, y Hibernate verifica (`ddl-auto: validate`) que las entidades coinciden con las tablas. Comprueba que la API funciona:
+Al arrancar, Flyway aplica, en orden, las migraciones disponibles en `src/main/resources/db/migration/` que aún no estén registradas en la base. Hibernate verifica (`ddl-auto: validate`) que las entidades coinciden con las tablas. Consulta esa carpeta para conocer la versión exacta incluida en la rama que estés utilizando. Comprueba que la API funciona:
 
 ```bash
 curl http://localhost:8080/actuator/health
@@ -551,23 +551,25 @@ Para los otros tokens usa `username=personal1` / `password=personal123` o `usern
 
 | Archivo | Contenido |
 |---------|-----------|
-| `V1__esquema_base_de_datos.sql` | Script oficial del rol de base de datos **sin cambios**: tablas `usuarios`, `zonas`, `reportes`, `evidencias`, `historial_estados`, `asignaciones` y `avisos`, sus índices y el catálogo de zonas (Zona Norte, Zona Centro, Zona Sur). No incluye los datos de prueba con `credencial_hash` ni los registros que dependen de ellos. |
-| `V2__ajustes_api.sql` | Ajustes acordados: `usuarios.keycloak_id`; en `avisos`, las columnas `tipo`, `fecha_inicio`, `fecha_restablecimiento`, `creado_por_id` y `fecha_actualizacion`; restricciones CHECK de estados, categorías, tipos y coordenadas; la secuencia `folio_reportes_seq`; índices para los filtros. |
+| `V1__esquema_base_de_datos.sql` | Esquema inicial de la API: tablas de usuarios, zonas, reportes, evidencias, historial de estados, asignaciones y avisos; índices y catálogo inicial de zonas. |
+| `V2__ajustes_api.sql` | Vinculación de usuarios con Keycloak; campos y restricciones de avisos; restricciones de estados, categorías y coordenadas; secuencia de folios e índices para filtros. |
 
-**No modifiques una migración que ya se ejecutó.** Para cambios nuevos crea `V3__descripcion.sql`, `V4__...` y avisa al rol de base de datos para que su script se mantenga igual al backend.
+La lista anterior describe las migraciones que están presentes en `develop` al momento de esta documentación. La propuesta de migración V3 para colonias, ubicación, prioridad y nuevos valores del catálogo está en el **PR #17 y todavía no forma parte de `develop`**. No se debe asumir que esas columnas, tablas o valores existen en una base creada únicamente con V1 y V2. Después de integrar una nueva migración, actualiza esta sección para reflejar su nombre y contenido reales.
+
+**No modifiques una migración que ya se ejecutó en una base compartida.** Para cambios nuevos agrega una migración incremental con la siguiente versión disponible y acompáñala con pruebas. Flyway es la fuente de verdad del esquema de la API; el SQL heredado de `database/` se mantiene separado mientras se resuelve su posible retiro o sincronización.
 
 ### Usuarios y Keycloak
 
-El inicio de sesión lo hace Keycloak. La tabla `usuarios` del diseño oficial se usa como **registro local** de cada persona, sin contraseñas:
+El inicio de sesión lo hace Keycloak. La tabla `usuarios` creada por Flyway se usa como **registro local** de cada persona; la autenticación se delega a Keycloak:
 
 1. En cada petición autenticada que lo necesita (crear reporte, cambiar estado, publicar aviso), `UsuarioService` busca al usuario por `keycloak_id` (claim `sub` del token).
-2. Si no existe, lo crea con `nombre` (claim `name`), `correo` (claim `email`, en minúsculas) y `rol` (ADMIN → `administrador`, PERSONAL → `personal`, otro → `ciudadano`). En `credencial_hash` guarda el texto fijo **`KEYCLOAK`**, que solo indica que la autenticación es externa (la columna es `NOT NULL` en el diseño oficial).
+2. Si no existe, lo crea con `nombre` (claim `name`), `correo` (claim `email`, en minúsculas) y `rol` (ADMIN → `administrador`, PERSONAL → `personal`, otro → `ciudadano`). En `credencial_hash` guarda el texto fijo **`KEYCLOAK`**, que solo indica que la autenticación es externa (la columna heredada es `NOT NULL` en el esquema inicial).
 3. Si ya existe, actualiza nombre, correo y rol, porque Keycloak es la fuente de verdad.
 4. Si hay una fila con el mismo correo **sin** `keycloak_id` (por ejemplo, dada de alta desde un script), la vincula solo si Keycloak marca el correo como verificado (`email_verified`). Si el correo pertenece a otra cuenta, responde 409.
 
 ### Reiniciar la base de datos de desarrollo
 
-Las migraciones cambiaron por completo respecto a versiones anteriores del backend, así que una base que ya tenía las migraciones viejas **no arranca** (Flyway detecta que V1 y V2 son distintas). Hay que vaciarla. **Se pierden los datos de desarrollo.**
+Si Flyway informa `checksum mismatch` o `Validate failed`, no borres el esquema ni el volumen automáticamente. Primero identifica qué migración difiere y si la base contiene datos que deban conservarse. No edites una migración que ya fue aplicada en un entorno compartido: corrige el procedimiento con una nueva migración o restaura una base de desarrollo desechable desde una copia de seguridad. Los comandos destructivos de esta sección son únicamente para una base local de pruebas cuyos datos se puedan perder.
 
 **Opción 1: borrar el esquema desde la terminal del Codespace** (no requiere Docker):
 
@@ -575,7 +577,7 @@ Las migraciones cambiaron por completo respecto a versiones anteriores del backe
 # Detén la API si está corriendo (Ctrl+C) y ejecuta:
 PGPASSWORD=cuidagua psql -h localhost -U cuidagua -d cuidagua \
   -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
-mvn spring-boot:run   # Flyway vuelve a crear todo con V1 y V2
+mvn spring-boot:run   # Flyway aplica las migraciones disponibles en esta rama
 ```
 
 Si `psql` no está instalado en el contenedor `app`, usa el del contenedor de la base: en VS Code abre la pestaña **Docker** (o una terminal en la máquina anfitriona) y ejecuta `docker exec -it <contenedor-db> psql -U cuidagua -d cuidagua -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"`.
@@ -583,11 +585,11 @@ Si `psql` no está instalado en el contenedor `app`, usa el del contenedor de la
 **Opción 2: recrear los contenedores con un volumen nuevo** (desde la máquina anfitriona o fuera del Codespace, en la carpeta `backend`):
 
 ```bash
-docker compose -f docker-compose.dev.yml down -v   # -v borra el volumen cuidagua_dev_pgdata
+docker compose -f docker-compose.dev.yml down -v   # DESTRUCTIVO: elimina el volumen cuidagua_dev_pgdata
 docker compose -f docker-compose.dev.yml up -d
 ```
 
-En Codespaces, lo equivalente es **Rebuild Container** desde la paleta de comandos, aunque el volumen puede conservarse. Si después de reconstruir sigue el error, usa la opción 1.
+En Codespaces, **Rebuild Container** no garantiza que se elimine o reconstruya el volumen. No uses `down -v` ni `DROP SCHEMA` si necesitas conservar datos; realiza primero una copia de seguridad y confirma que estás trabajando en una base desechable.
 
 **Keycloak (nuevo rol `PERSONAL` y usuario `personal1`):** Keycloak solo importa el realm cuando no existe. Como guarda sus datos dentro de su contenedor (sin volumen), **recrear** el contenedor (`down` + `up`, o *Rebuild Container*) vuelve a importar `realm-cuidagua.json`. Un simple reinicio (`restart`) no basta. También puedes crear el rol y el usuario a mano en la consola `http://localhost:8180` (`admin` / `admin`).
 

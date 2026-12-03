@@ -8,6 +8,7 @@ import com.cuidagua.api.reporte.dto.HistorialEstadoResponse;
 import com.cuidagua.api.reporte.dto.ReporteFiltro;
 import com.cuidagua.api.reporte.dto.ReporteRequest;
 import com.cuidagua.api.reporte.dto.ReporteResponse;
+import com.cuidagua.api.reporte.dto.ReportePublicoResponse;
 import com.cuidagua.api.reporte.dto.ResumenReportesResponse;
 import com.cuidagua.api.reporte.entity.CategoriaReporte;
 import com.cuidagua.api.reporte.entity.EstadoReporte;
@@ -60,16 +61,17 @@ public class ReporteController {
     }
 
     @Operation(summary = "Consultar reportes",
-            description = "Público. Filtros opcionales y combinables. Orden: más recientes primero.")
+            description = "Público. Devuelve un resumen anonimizado; no incluye identidad, coordenadas, dirección ni evidencias. Filtros opcionales y combinables.")
     @GetMapping
-    public ResponseEntity<ApiResponse<List<ReporteResponse>>> listar(
+    public ResponseEntity<ApiResponse<List<ReportePublicoResponse>>> listar(
             @Parameter(description = "pendiente, en_revision, en_proceso, resuelto o rechazado")
             @RequestParam(required = false) EstadoReporte estado,
             @Parameter(description = "fuga, tuberia_danada, falta_suministro, baja_presion, agua_turbia, drenaje u otro")
             @RequestParam(required = false) CategoriaReporte categoria,
             @Parameter(description = "Id de la zona (GET /api/zonas)")
             @RequestParam(required = false) Integer zonaId) {
-        List<ReporteResponse> reportes = reporteService.listar(new ReporteFiltro(estado, categoria, zonaId));
+        List<ReportePublicoResponse> reportes = reporteService.listar(new ReporteFiltro(estado, categoria, zonaId))
+                .stream().map(ReportePublicoResponse::desde).toList();
         return ResponseEntity.ok(ApiResponse.ok("Se encontraron " + reportes.size() + " reportes", reportes));
     }
 
@@ -89,10 +91,11 @@ public class ReporteController {
         return ResponseEntity.ok(ApiResponse.ok("Resumen de reportes", reporteService.resumen()));
     }
 
-    @Operation(summary = "Detalle de un reporte", description = "Público. 404 si no existe.")
+    @Operation(summary = "Detalle público de un reporte", description = "Devuelve solo el resumen anonimizado. 404 si no existe.")
     @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<ReporteResponse>> obtener(@PathVariable Integer id) {
-        return ResponseEntity.ok(ApiResponse.ok("Reporte encontrado", reporteService.obtener(id)));
+    public ResponseEntity<ApiResponse<ReportePublicoResponse>> obtener(@PathVariable Integer id) {
+        ReportePublicoResponse reporte = ReportePublicoResponse.desde(reporteService.obtener(id));
+        return ResponseEntity.ok(ApiResponse.ok("Reporte encontrado", reporte));
     }
 
     @Operation(summary = "Historial de estados de un reporte",

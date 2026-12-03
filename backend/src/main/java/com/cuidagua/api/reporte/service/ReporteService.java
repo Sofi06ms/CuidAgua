@@ -4,6 +4,9 @@ import com.cuidagua.api.common.exception.ConflictoException;
 import com.cuidagua.api.common.exception.RecursoNoEncontradoException;
 import com.cuidagua.api.common.exception.ReglaNegocioException;
 import com.cuidagua.api.common.util.TextoUtils;
+import com.cuidagua.api.colonia.entity.Colonia;
+import com.cuidagua.api.colonia.service.ColoniaService;
+import com.cuidagua.api.reporte.dto.ActualizarReporteRequest;
 import com.cuidagua.api.reporte.dto.CambioEstadoRequest;
 import com.cuidagua.api.reporte.dto.HistorialEstadoResponse;
 import com.cuidagua.api.reporte.dto.ReporteFiltro;
@@ -12,6 +15,7 @@ import com.cuidagua.api.reporte.dto.ReporteResponse;
 import com.cuidagua.api.reporte.dto.ResumenReportesResponse;
 import com.cuidagua.api.reporte.entity.CategoriaReporte;
 import com.cuidagua.api.reporte.entity.EstadoReporte;
+import com.cuidagua.api.reporte.entity.PrioridadReporte;
 import com.cuidagua.api.reporte.entity.HistorialEstado;
 import com.cuidagua.api.reporte.entity.Reporte;
 import com.cuidagua.api.reporte.repository.HistorialEstadoRepository;
@@ -20,6 +24,7 @@ import com.cuidagua.api.reporte.specification.ReporteSpecifications;
 import com.cuidagua.api.usuario.dto.UsuarioToken;
 import com.cuidagua.api.usuario.entity.Usuario;
 import com.cuidagua.api.usuario.service.UsuarioService;
+import com.cuidagua.api.zona.entity.Zona;
 import com.cuidagua.api.zona.service.ZonaService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
@@ -46,6 +51,7 @@ public class ReporteService {
     private final HistorialEstadoRepository historialRepository;
     private final UsuarioService usuarioService;
     private final ZonaService zonaService;
+    private final ColoniaService coloniaService;
 
     /**
      * Registra un reporte en estado pendiente con su folio, sus evidencias y la primera fila del historial.
@@ -59,8 +65,19 @@ public class ReporteService {
             throw new ReglaNegocioException(faltante, "La latitud y la longitud deben enviarse juntas");
         }
 
+        Colonia colonia = coloniaService.buscarParaSolicitud(request.coloniaId(), request.colonia(),
+                request.coloniaId() != null ? "coloniaId" : "colonia");
+        Zona zona = request.zonaId() == null ? null : zonaService.buscarParaSolicitud(request.zonaId());
+        if (colonia != null && zona != null && !colonia.getZona().getId().equals(zona.getId())) {
+            throw new ReglaNegocioException("colonia", "La colonia " + colonia.getNombre()
+                    + " no pertenece a la zona " + zona.getNombreZona());
+        }
+
         Reporte reporte = new Reporte();
-        reporte.setZona(zonaService.buscarParaSolicitud(request.zonaId()));
+        reporte.setColonia(colonia);
+        reporte.setZona(colonia != null ? colonia.getZona() : zona);
+        reporte.setUbicacion(TextoUtils.limpiar(request.ubicacion()));
+        reporte.setPrioridad(PrioridadReporte.MEDIA);
         reporte.setUsuario(usuarioService.sincronizar(autor));
         reporte.setFolio(generarFolio());
         reporte.setCategoria(request.categoria());
@@ -120,6 +137,39 @@ public class ReporteService {
         if (actual == nuevo) {
             throw new ConflictoException("estado", "El reporte ya está en estado " + actual);
         }
+        aplicarCambioEstado(reporte, nuevo, observacion, responsable);
+        reporteRepository.save(reporte);
+        return ReporteResponse.desde(reporte);
+    }
+
+    /**
+     * Cambios del panel del administrador: estado y/o prioridad (PATCH /api/reportes/{id}).
+     * Si el estado es igual al actual no se registra cambio de estado (así el panel puede mandar
+     * siempre los dos campos). El cambio de estado sigue el mismo flujo y se guarda en el historial.
+     *
+     * @param responsable datos del token de quien hace el cambio (personal o administrador)
+     */
+    @Transactional
+    public ReporteResponse actualizar(Integer id, ActualizarReporteRequest request, UsuarioToken responsable) {
+        if (request.estado() == null && request.prioridad() == null) {
+            throw new ReglaNegocioException("estado", "Indica el estado o la prioridad que quieres cambiar");
+        }
+        Reporte reporte = buscar(id);
+        if (request.estado() != null && request.estado() != reporte.getEstado()) {
+            aplicarCambioEstado(reporte, request.estado(), TextoUtils.limpiar(request.observacion()), responsable);
+        }
+        if (request.prioridad() != null && request.prioridad() != reporte.getPrioridad()) {
+            reporte.setPrioridad(request.prioridad());
+            reporte.setFechaActualizacion(LocalDateTime.now());
+        }
+        reporteRepository.save(reporte);
+        return ReporteResponse.desde(reporte);
+    }
+
+    /** Valida el flujo de estados, cambia el estado y guarda la fila del historial. */
+    private void aplicarCambioEstado(Reporte reporte, EstadoReporte nuevo, String observacion,
+                                     UsuarioToken responsable) {
+        EstadoReporte actual = reporte.getEstado();
         if (!actual.puedeCambiarA(nuevo)) {
             String motivo = actual.esFinal()
                     ? "El reporte está en estado " + actual + " y ya no puede cambiar"
@@ -134,10 +184,7 @@ public class ReporteService {
 
         reporte.setEstado(nuevo);
         reporte.setFechaActualizacion(LocalDateTime.now());
-        reporteRepository.save(reporte);
-
         registrarHistorial(reporte, actual, nuevo, observacion, usuarioService.sincronizar(responsable));
-        return ReporteResponse.desde(reporte);
     }
 
     /** Conteo de reportes por estado y por categoría para el tablero del panel. */

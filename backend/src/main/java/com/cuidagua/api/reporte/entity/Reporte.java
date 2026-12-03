@@ -1,6 +1,8 @@
 package com.cuidagua.api.reporte.entity;
 
+import com.cuidagua.api.colonia.entity.Colonia;
 import com.cuidagua.api.reporte.converter.CategoriaReporteConverter;
+import com.cuidagua.api.reporte.converter.PrioridadReporteConverter;
 import com.cuidagua.api.reporte.converter.EstadoReporteConverter;
 import com.cuidagua.api.usuario.entity.Usuario;
 import com.cuidagua.api.zona.entity.Zona;
@@ -52,6 +54,20 @@ public class Reporte {
     @JoinColumn(name = "zona_id")
     private Zona zona;
 
+    /** Colonia del reporte (V3). Si viene, la zona es la de la colonia. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "colonia_id")
+    private Colonia colonia;
+
+    /** Ubicación escrita por el ciudadano, ej. "Calle 5 de Mayo #120" (V3). */
+    @Column(length = 255)
+    private String ubicacion;
+
+    /** Prioridad de atención (V3). Inicia en media. */
+    @Convert(converter = PrioridadReporteConverter.class)
+    @Column(nullable = false, length = 10)
+    private PrioridadReporte prioridad;
+
     @Convert(converter = CategoriaReporteConverter.class)
     @Column(nullable = false, length = 50)
     private CategoriaReporte categoria;
@@ -92,6 +108,9 @@ public class Reporte {
     void alCrear() {
         if (estado == null) {
             estado = EstadoReporte.PENDIENTE;
+        }
+        if (prioridad == null) {
+            prioridad = PrioridadReporte.MEDIA;
         }
         if (fechaCreacion == null) {
             fechaCreacion = LocalDateTime.now();

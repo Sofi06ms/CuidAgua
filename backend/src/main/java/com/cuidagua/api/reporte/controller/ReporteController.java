@@ -2,11 +2,13 @@ package com.cuidagua.api.reporte.controller;
 
 import com.cuidagua.api.common.dto.ApiResponse;
 import com.cuidagua.api.config.OpenApiConfig;
+import com.cuidagua.api.reporte.dto.ActualizarReporteRequest;
 import com.cuidagua.api.reporte.dto.CambioEstadoRequest;
 import com.cuidagua.api.reporte.dto.HistorialEstadoResponse;
 import com.cuidagua.api.reporte.dto.ReporteFiltro;
 import com.cuidagua.api.reporte.dto.ReporteRequest;
 import com.cuidagua.api.reporte.dto.ReporteResponse;
+import com.cuidagua.api.reporte.dto.ReportePublicoResponse;
 import com.cuidagua.api.reporte.dto.ResumenReportesResponse;
 import com.cuidagua.api.reporte.entity.CategoriaReporte;
 import com.cuidagua.api.reporte.entity.EstadoReporte;
@@ -20,6 +22,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -46,7 +50,9 @@ public class ReporteController {
             description = """
                     Cualquier usuario autenticado. El reporte inicia en "pendiente", recibe un folio \
                     (ej. CA-2026-000001) y queda ligado al usuario del token. Categorías: fuga, tuberia_danada, \
-                    falta_suministro, baja_presion, otro. zonaId sale de GET /api/zonas.""")
+                    falta_suministro, baja_presion, agua_turbia, drenaje, otro (también se aceptan en mayúsculas, \
+                    ej. AGUATURBIA, y "tipo" como otro nombre de "categoria"). Indica zonaId (GET /api/zonas) \
+                    o la colonia: coloniaId o colonia por nombre (GET /api/colonias). ubicacion es opcional.""")
     @SecurityRequirement(name = OpenApiConfig.BEARER)
     @PostMapping
     public ResponseEntity<ApiResponse<ReporteResponse>> crear(@Valid @RequestBody ReporteRequest request,
@@ -57,16 +63,23 @@ public class ReporteController {
     }
 
     @Operation(summary = "Consultar reportes",
-            description = "Público. Filtros opcionales y combinables. Orden: más recientes primero.")
+            description = """
+                    Público. Sin token (o con rol CIUDADANO) devuelve un resumen anonimizado: sin descripción, \
+                    identidad, coordenadas, dirección ni evidencias. Con token de ADMIN o PERSONAL devuelve el \
+                    reporte completo (lo necesita el panel). Filtros opcionales y combinables.""")
     @GetMapping
-    public ResponseEntity<ApiResponse<List<ReporteResponse>>> listar(
-            @Parameter(description = "pendiente, en_revision, resuelto o rechazado")
+    public ResponseEntity<ApiResponse<List<?>>> listar(
+            @Parameter(description = "pendiente, en_revision, en_proceso, resuelto o rechazado")
             @RequestParam(required = false) EstadoReporte estado,
-            @Parameter(description = "fuga, tuberia_danada, falta_suministro, baja_presion u otro")
+            @Parameter(description = "fuga, tuberia_danada, falta_suministro, baja_presion, agua_turbia, drenaje u otro")
             @RequestParam(required = false) CategoriaReporte categoria,
             @Parameter(description = "Id de la zona (GET /api/zonas)")
-            @RequestParam(required = false) Integer zonaId) {
-        List<ReporteResponse> reportes = reporteService.listar(new ReporteFiltro(estado, categoria, zonaId));
+            @RequestParam(required = false) Integer zonaId,
+            Authentication autenticacion) {
+        List<ReporteResponse> completos = reporteService.listar(new ReporteFiltro(estado, categoria, zonaId));
+        List<?> reportes = esPersonalOAdmin(autenticacion)
+                ? completos
+                : completos.stream().map(ReportePublicoResponse::desde).toList();
         return ResponseEntity.ok(ApiResponse.ok("Se encontraron " + reportes.size() + " reportes", reportes));
     }
 
@@ -86,10 +99,13 @@ public class ReporteController {
         return ResponseEntity.ok(ApiResponse.ok("Resumen de reportes", reporteService.resumen()));
     }
 
-    @Operation(summary = "Detalle de un reporte", description = "Público. 404 si no existe.")
+    @Operation(summary = "Detalle de un reporte",
+            description = "Público y anonimizado; completo con token de ADMIN o PERSONAL. 404 si no existe.")
     @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<ReporteResponse>> obtener(@PathVariable Integer id) {
-        return ResponseEntity.ok(ApiResponse.ok("Reporte encontrado", reporteService.obtener(id)));
+    public ResponseEntity<ApiResponse<?>> obtener(@PathVariable Integer id, Authentication autenticacion) {
+        ReporteResponse completo = reporteService.obtener(id);
+        Object reporte = esPersonalOAdmin(autenticacion) ? completo : ReportePublicoResponse.desde(completo);
+        return ResponseEntity.ok(ApiResponse.ok("Reporte encontrado", reporte));
     }
 
     @Operation(summary = "Historial de estados de un reporte",
@@ -103,8 +119,9 @@ public class ReporteController {
 
     @Operation(summary = "Cambiar el estado de un reporte",
             description = """
-                    Roles ADMIN o PERSONAL. Flujo: pendiente → en_revision | resuelto | rechazado; \
-                    en_revision → resuelto | rechazado. resuelto y rechazado son finales (409). \
+                    Roles ADMIN o PERSONAL. Flujo: pendiente → en_revision | en_proceso | resuelto | rechazado; \
+                    en_revision → en_proceso | resuelto | rechazado; en_proceso → resuelto | rechazado. \
+                    resuelto y rechazado son finales (409). \
                     Al rechazar, la observación es obligatoria. Cada cambio se guarda en historial_estados.""")
     @SecurityRequirement(name = OpenApiConfig.BEARER)
     @PatchMapping("/{id}/estado")
@@ -113,5 +130,30 @@ public class ReporteController {
                                                                       @AuthenticationPrincipal Jwt jwt) {
         ReporteResponse actualizado = reporteService.cambiarEstado(id, request, UsuarioToken.desde(jwt));
         return ResponseEntity.ok(ApiResponse.ok("Estado del reporte actualizado a " + actualizado.estado(), actualizado));
+    }
+
+    @Operation(summary = "Actualizar estado y/o prioridad (panel del administrador)",
+            description = """
+                    Roles ADMIN o PERSONAL. Body: {"estado": "en_proceso", "prioridad": "alta"}; los dos son opcionales \
+                    pero debe venir al menos uno. Si el estado es igual al actual solo se cambia la prioridad. \
+                    El cambio de estado sigue el mismo flujo que PATCH /api/reportes/{id}/estado y se guarda en el \
+                    historial. Prioridades: baja, media, alta.""")
+    @SecurityRequirement(name = OpenApiConfig.BEARER)
+    @PatchMapping("/{id}")
+    public ResponseEntity<ApiResponse<ReporteResponse>> actualizar(@PathVariable Integer id,
+                                                                   @Valid @RequestBody ActualizarReporteRequest request,
+                                                                   @AuthenticationPrincipal Jwt jwt) {
+        ReporteResponse actualizado = reporteService.actualizar(id, request, UsuarioToken.desde(jwt));
+        return ResponseEntity.ok(ApiResponse.ok("Reporte actualizado", actualizado));
+    }
+
+    /** El panel (ADMIN o PERSONAL) ve los datos completos; la consulta pública, solo el resumen anonimizado. */
+    private static boolean esPersonalOAdmin(Authentication autenticacion) {
+        if (autenticacion == null || !autenticacion.isAuthenticated()) {
+            return false;
+        }
+        return autenticacion.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(rol -> rol.equals("ROLE_ADMIN") || rol.equals("ROLE_PERSONAL"));
     }
 }

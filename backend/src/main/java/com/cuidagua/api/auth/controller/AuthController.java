@@ -42,7 +42,8 @@ public class AuthController {
     @Operation(summary = "Crear cuenta de ciudadano",
             description = """
                     Crea la cuenta en Keycloak con el rol CIUDADANO (el correo es también el nombre de usuario) \
-                    y devuelve la sesión ya iniciada, igual que el login.
+                    y devuelve la sesión ya iniciada, igual que el login. apellidos es opcional: si no viene, se toma \
+                    del nombre completo. colonia (nombre) o coloniaId son opcionales y se guardan en el usuario.
                     409 si ya existe una cuenta con ese correo.""")
     @PostMapping("/registro")
     public ResponseEntity<ApiResponse<SesionResponse>> registro(@Valid @RequestBody RegistroRequest request) {

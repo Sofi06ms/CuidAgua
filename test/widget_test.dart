@@ -1,30 +1,46 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:cuidagua_app/main.dart';
+import 'package:cuidagua_app/models/models.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  group('Modelos de la API', () {
+    test('Reporte.fromJson convierte campos y valores numéricos', () {
+      final reporte = Reporte.fromJson({
+        'id': 12,
+        'descripcion': 'Fuga de agua',
+        'ubicacion': 'Colonia Centro',
+        'fecha': '2026-12-03',
+      });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+      expect(reporte.id, 12);
+      expect(reporte.descripcion, 'Fuga de agua');
+      expect(reporte.ubicacion, 'Colonia Centro');
+      expect(reporte.fecha, '2026-12-03');
+    });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    test('AvisoSuministro.fromJson convierte los datos del aviso', () {
+      final aviso = AvisoSuministro.fromJson({
+        'id': '7',
+        'titulo': 'Corte programado',
+        'detalle': 'Mantenimiento de la red',
+        'coloniaAfectada': 'Las Flores',
+      });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+      expect(aviso.id, 7);
+      expect(aviso.titulo, 'Corte programado');
+      expect(aviso.detalle, 'Mantenimiento de la red');
+      expect(aviso.coloniaAfectada, 'Las Flores');
+    });
+
+    test('los modelos aplican valores seguros cuando faltan campos', () {
+      final reporte = Reporte.fromJson({});
+      final aviso = AvisoSuministro.fromJson({});
+
+      expect(reporte.id, 0);
+      expect(reporte.descripcion, 'Sin descripción');
+      expect(aviso.id, 0);
+      expect(aviso.titulo, 'Sin título');
+      expect(aviso.coloniaAfectada, 'General');
+    });
   });
 }

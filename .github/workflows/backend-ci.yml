@@ -20,6 +20,12 @@ on:
       - main
     paths:
       - "backend/**"
+      - "lib/**"
+      - "test/**"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "analysis_options.yaml"
+      - "android/**"
       - ".github/workflows/backend-ci.yml"
 
 permissions:

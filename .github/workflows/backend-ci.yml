@@ -25,9 +25,24 @@ concurrency:
 
 jobs:
   test:
-    name: Maven tests (Java 21)
+    name: Maven tests and PostgreSQL integration (Java 21)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: cuidagua
+          POSTGRES_USER: cuidagua
+          POSTGRES_PASSWORD: cuidagua
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cuidagua -d cuidagua"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout repository
@@ -41,6 +56,12 @@ jobs:
           cache: maven
           cache-dependency-path: backend/pom.xml
 
-      - name: Run backend tests
+      - name: Run unit and PostgreSQL integration tests
         working-directory: backend
-        run: mvn --batch-mode --no-transfer-progress test
+        env:
+          DB_URL: jdbc:postgresql://localhost:5432/cuidagua
+          DB_URL_TEST: jdbc:postgresql://localhost:5432/cuidagua?currentSchema=pruebas
+          DB_URL_MIGRACIONES: jdbc:postgresql://localhost:5432/cuidagua
+          DB_USER: cuidagua
+          DB_PASSWORD: cuidagua
+        run: mvn --batch-mode --no-transfer-progress verify

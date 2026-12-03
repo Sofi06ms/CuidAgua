@@ -7,6 +7,12 @@ on:
       - main
     paths:
       - "backend/**"
+      - "lib/**"
+      - "test/**"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "analysis_options.yaml"
+      - "android/**"
       - ".github/workflows/backend-ci.yml"
   push:
     branches:
@@ -65,3 +71,27 @@ jobs:
           DB_USER: cuidagua
           DB_PASSWORD: cuidagua
         run: mvn --batch-mode --no-transfer-progress verify
+
+  flutter:
+    name: Flutter analyze and widget tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        run: flutter analyze --no-pub
+
+      - name: Run Flutter tests
+        run: flutter test --no-pub

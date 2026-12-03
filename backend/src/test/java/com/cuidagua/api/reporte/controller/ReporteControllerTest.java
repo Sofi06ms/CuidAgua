@@ -83,6 +83,22 @@ class ReporteControllerTest {
     }
 
     @Test
+    void consultaPublicaDeReportesOmiteDatosPersonalesYUbicacionPrecisa() throws Exception {
+        when(reporteService.listar(any())).thenReturn(List.of(reporte(EstadoReporte.PENDIENTE)));
+
+        mockMvc.perform(get("/api/reportes"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.datos[0].folio").value("CA-2026-000001"))
+                .andExpect(jsonPath("$.datos[0].zona.nombre").value("Zona Centro"))
+                .andExpect(jsonPath("$.datos[0].usuario").doesNotExist())
+                .andExpect(jsonPath("$.datos[0].ciudadano").doesNotExist())
+                .andExpect(jsonPath("$.datos[0].latitud").doesNotExist())
+                .andExpect(jsonPath("$.datos[0].longitud").doesNotExist())
+                .andExpect(jsonPath("$.datos[0].ubicacion").doesNotExist())
+                .andExpect(jsonPath("$.datos[0].evidencias").doesNotExist());
+    }
+
+    @Test
     void filtroConEstadoDesconocidoDevuelve400ConValoresPermitidos() throws Exception {
         mockMvc.perform(get("/api/reportes").param("estado", "cerrado"))
                 .andExpect(status().isBadRequest())
@@ -166,6 +182,21 @@ class ReporteControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.exito").value(false))
                 .andExpect(jsonPath("$.mensaje").value("No existe un reporte con id 99"));
+    }
+
+    @Test
+    void detallePublicoDeReporteOmiteDatosPersonalesYUbicacionPrecisa() throws Exception {
+        when(reporteService.obtener(1)).thenReturn(reporte(EstadoReporte.PENDIENTE));
+
+        mockMvc.perform(get("/api/reportes/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.datos.folio").value("CA-2026-000001"))
+                .andExpect(jsonPath("$.datos.usuario").doesNotExist())
+                .andExpect(jsonPath("$.datos.ciudadano").doesNotExist())
+                .andExpect(jsonPath("$.datos.latitud").doesNotExist())
+                .andExpect(jsonPath("$.datos.longitud").doesNotExist())
+                .andExpect(jsonPath("$.datos.ubicacion").doesNotExist())
+                .andExpect(jsonPath("$.datos.evidencias").doesNotExist());
     }
 
     @Test

@@ -24,6 +24,9 @@ services:
       DB_USER: cuidagua
       DB_PASSWORD: cuidagua
       KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/cuidagua
+      # SOLO DESARROLLO LOCAL: secret del cliente cuidagua-api (keycloak/realm-cuidagua.json) para el registro.
+      KEYCLOAK_ADMIN_CLIENT_SECRET: cuidagua-api-secret-dev
+      KEYCLOAK_SECRET_DESARROLLO_PERMITIDO: "true"
       TZ: America/Mexico_City
     network_mode: service:db
     depends_on:

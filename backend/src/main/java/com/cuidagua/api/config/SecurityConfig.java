@@ -8,6 +8,8 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -40,6 +42,10 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/error").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
 
+                        // Autenticación: iniciar sesión, crear cuenta y renovar sesión (sin token)
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/registro",
+                                "/api/auth/refresh").permitAll()
+
                         // Zonas: catálogo público
                         .requestMatchers(HttpMethod.GET, "/api/zonas").permitAll()
 
@@ -69,6 +75,18 @@ public class SecurityConfig {
                         .authenticationEntryPoint(jsonSecurityHandlers.authenticationEntryPoint())
                         .accessDeniedHandler(jsonSecurityHandlers.accessDeniedHandler()));
         return http.build();
+    }
+
+    /**
+     * Las rutas de /api/auth/ ignoran el header Authorization: si la app manda ahí un token vencido,
+     * el login o el refresh deben funcionar igual (sin esto respondería 401 antes de llegar al controlador).
+     */
+    @Bean
+    public BearerTokenResolver bearerTokenResolver() {
+        DefaultBearerTokenResolver porDefecto = new DefaultBearerTokenResolver();
+        return request -> request.getRequestURI().startsWith(request.getContextPath() + "/api/auth/")
+                ? null
+                : porDefecto.resolve(request);
     }
 
     /** Los roles salen de realm_access.roles y el nombre de usuario de preferred_username. */

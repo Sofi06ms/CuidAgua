@@ -1,127 +1,153 @@
 # Decisiones técnicas del proyecto CuidAgua
 
+**Última revisión documental:** 30 de noviembre de 2026.  
+**Estado:** contiene tecnologías identificadas en el repositorio y decisiones que aún requieren validación del equipo.
+
 ## 1. Información general
 
 - **Proyecto:** CuidAgua.
-- **Tipo:** Aplicación móvil para reportar incidencias relacionadas con el servicio de agua.
-- **Objetivo:** Facilitar el reporte y seguimiento de incidencias relacionadas con el suministro hídrico.
-- **Arquitectura general:** Cliente-servidor.
-- **Metodología de desarrollo:** Scrum.
-- **Equipo:** Cinco integrantes.
+- **Tipo:** sistema móvil para reportar incidencias relacionadas con el servicio de agua.
+- **Objetivo:** facilitar el reporte y seguimiento de incidencias y consultar información sobre el suministro hídrico.
+- **Arquitectura general:** cliente-servidor.
+- **Metodología documentada:** Scrum.
+- **Repositorio:** GitHub, con ramas `main` y `develop`.
 
-## 2. Arquitectura del sistema
-
-El proyecto utiliza una arquitectura cliente-servidor para permitir la comunicación entre la aplicación móvil, el backend y la base de datos.
+## 2. Arquitectura y tecnologías observadas
 
 ### 2.1 Aplicación móvil
 
-- **Framework:** Flutter.
-- **Lenguaje:** Dart.
-- **Arquitectura:** Clean Architecture.
-- **Capas:** Dominio, Datos y Presentación.
-- **Comunicación:** Consumo de servicios mediante API REST.
-- **Programación asíncrona:** Future, async y await.
+- **Framework y lenguaje:** Flutter y Dart.
+- **Estructura observada en el código:** directorios `models`, `screens` y `services` dentro de `lib/`.
+- **Comunicación prevista:** consumo de la API REST del backend.
+- **Programación asíncrona:** Dart `Future`, `async` y `await`.
+
+La documentación anterior mencionaba Clean Architecture, pero la estructura actualmente observada en el repositorio no permite afirmar que esa arquitectura esté implementada. Si el equipo mantiene esa decisión, deberá documentarse y reflejarse en el código.
 
 ### 2.2 Backend
 
-- **Lenguaje:** Java.
-- **Framework:** Spring Boot.
-- **Arquitectura:** Por capas.
-- **Patrón de diseño:** Repository.
+- **Lenguaje:** Java 21.
+- **Framework:** Spring Boot 3.5.6, según la configuración y documentación del backend.
 - **Comunicación:** API REST.
+- **Persistencia:** PostgreSQL.
+- **Migraciones:** Flyway.
+- **Autenticación/autorización:** Keycloak 26, según el Compose del backend.
 
-La versión definitiva de Spring Boot queda pendiente de confirmación.
+La aplicación backend contiene controladores y capas de servicio/repositorio. La validación integral de la comunicación entre móvil, API, autenticación y base de datos requiere pruebas de integración; esta documentación no acredita que dichas pruebas se hayan completado.
 
 ### 2.3 Panel administrativo
 
-- **Plataforma:** Aplicación web.
-- **Objetivo:** Administrar y dar seguimiento a los reportes e incidencias.
+El panel administrativo aparece como una funcionalidad prevista en la documentación general. En la revisión documental realizada no se identificó una aplicación web administrativa independiente. Su alcance, tecnología y estado deben confirmarse antes de describirlo como funcionalidad implementada.
 
-## 3. Tecnologías seleccionadas
+## 3. Tecnologías identificadas
 
-| Componente | Tecnología |
+| Componente | Tecnología / estado observado |
 |---|---|
-| Aplicación móvil | Flutter |
-| Lenguaje móvil | Dart |
-| Backend | Java con Spring Boot |
-| Base de datos | PostgreSQL 17 |
+| Aplicación móvil | Flutter / Dart |
+| Backend | Java 21 / Spring Boot 3.5.6 |
+| API | REST |
+| Base de datos | PostgreSQL; existen configuraciones 16 y 17 |
+| Migraciones del backend | Flyway |
+| Identidad | Keycloak 26 en Compose del backend |
 | Contenedores | Docker |
-| Orquestación | Docker Compose |
-| Control de versiones | Git y GitHub |
-| Panel administrativo | Aplicación web |
+| Orquestación local | Docker Compose |
+| Control de versiones | Git / GitHub |
 
-## 4. Decisiones funcionales
+## 4. Decisiones funcionales documentadas
 
-- La identificación de zonas utilizará un enfoque combinado.
-- Los horarios de suministro de agua serán administrados manualmente.
-- La aplicación móvil se comunicará con el backend mediante una API REST.
-- PostgreSQL almacenará la información relacionada con usuarios, reportes, zonas y demás entidades del sistema.
-- El panel administrativo permitirá gestionar la información de las incidencias.
+La documentación del proyecto contempla:
 
-## 5. Decisiones de infraestructura
+- Reporte ciudadano de incidencias relacionadas con el suministro de agua.
+- Consulta de avisos y horarios de suministro por zona.
+- Identificación y relación de zonas para organizar la información.
+- Administración manual de horarios de suministro, según la decisión documentada previamente.
 
-- Docker se utilizará para facilitar la configuración y ejecución del entorno de desarrollo.
-- PostgreSQL 17 será el sistema gestor de base de datos.
-- Docker Compose permitirá administrar los servicios del entorno.
-- Las credenciales y configuraciones sensibles se manejarán mediante variables de entorno.
-- El archivo `.env` no deberá publicarse ni subirse al repositorio.
-- El archivo `.env.example` servirá como plantilla de configuración para los integrantes.
-- Los datos de PostgreSQL se conservarán mediante un volumen persistente de Docker.
+Las decisiones funcionales que continúan pendientes de acuerdo deben mantenerse registradas en las incidencias de GitHub correspondientes y no asumirse como definitivas.
 
-### 5.1 Configuración de PostgreSQL
+## 5. Infraestructura y entornos Docker
 
-| Parámetro | Valor |
-|---|---|
-| Imagen Docker | postgres:17 |
-| Base de datos | cuidagua_db |
-| Usuario | cuidagua_user |
-| Puerto | 5432 |
-| Contenedor | cuidagua_postgres |
-| Volumen | postgres_data |
+Actualmente existen dos archivos Compose con propósitos y configuraciones diferentes:
 
-### 5.2 Conexión con el backend
+### 5.1 Compose de la raíz
 
-La conexión entre Spring Boot y PostgreSQL deberá configurarse mediante variables de entorno y parámetros de conexión.
+- Archivo: `docker-compose.yml`.
+- PostgreSQL 17.
+- Plantilla de base de datos: `cuidagua_db`.
+- Plantilla de usuario: `cuidagua_user`.
+- Puerto anfitrión predeterminado: `5432`.
+- Volumen: `postgres_data`.
+- Inicialización mediante `database/cuidagua_db.sql` al crear un directorio de datos vacío.
 
-La integración deberá verificarse cuando el servicio backend esté disponible.
+### 5.2 Compose del backend
 
-## 6. Organización del repositorio
+- Archivo: `backend/docker-compose.yml`.
+- PostgreSQL 16.
+- Base y usuario configurados como `cuidagua`.
+- Keycloak 26.
+- API construida desde `backend/Dockerfile`, con puerto anfitrión `8080`.
+- Keycloak publica el puerto anfitrión `8180`.
+- Volumen de PostgreSQL: `pgdata`.
+- Migraciones administradas por Flyway desde `backend/src/main/resources/db/migration/`.
 
-- `backend/`: código del servidor Spring Boot.
-- `database/`: scripts y recursos relacionados con PostgreSQL.
-- `docs/`: documentación técnica del proyecto.
-- `scripts/`: comandos y herramientas auxiliares.
-- `docker-compose.yml`: configuración de los servicios en contenedores.
-- `README.md`: descripción general e instrucciones de configuración.
-- `CONTRIBUTING.md`: normas de colaboración y flujo de trabajo.
-- `.env.example`: plantilla de variables de entorno.
+### 5.3 Diferencias que requieren resolución
 
-## 7. Flujo de trabajo Git
+Los dos entornos no deben considerarse equivalentes:
 
-El proyecto utiliza Git Flow para organizar el desarrollo colaborativo.
+- Utilizan versiones distintas de PostgreSQL (17 y 16).
+- Definen bases de datos y usuarios distintos.
+- Mantienen volúmenes independientes.
+- El Compose de la raíz inicializa mediante un archivo SQL; el backend utiliza Flyway.
+- Ambos intentan publicar PostgreSQL en el puerto anfitrión `5432`, por lo que no deben ejecutarse simultáneamente con los valores predeterminados.
 
-### Ramas principales
+El equipo debe acordar cuál será el entorno estándar de desarrollo y cómo se administrarán las migraciones. Hasta entonces, no se debe cambiar unilateralmente ninguna configuración ni eliminar volúmenes.
 
-- `main`: contiene las versiones estables.
-- `develop`: contiene la integración de funcionalidades.
+Para instrucciones de ejecución y precauciones operativas, consultar `docs/GUIA_OPERATIVA_DEVOPS.md`.
 
-### Ramas de trabajo
+## 6. Configuración y protección de secretos
 
-- `feature/`: desarrollo de nuevas funcionalidades.
-- `fix/`: corrección de errores.
-- `docs/`: modificaciones de documentación.
-- `release/`: preparación de versiones.
-- `hotfix/`: correcciones urgentes de versiones estables.
+- Las configuraciones locales se suministran mediante variables de entorno.
+- Los archivos `.env` no deben versionarse ni compartirse.
+- Los archivos `.env.example` sirven como plantillas y no deben contener credenciales reales.
+- Las contraseñas y tokens deben mantenerse fuera de commits, issues y capturas públicas.
 
-Los cambios se integrarán mediante Pull Requests, siguiendo las reglas establecidas en `CONTRIBUTING.md`.
+## 7. Organización del repositorio
 
-## 8. Decisiones pendientes de validación
+Entre los directorios y archivos relevantes se encuentran:
 
-- Versión definitiva de Spring Boot.
-- Configuración y prueba de conexión entre backend y PostgreSQL.
-- Integración de los servicios de la aplicación.
-- Configuración definitiva de los servicios en Docker Compose conforme a la arquitectura completa.
-- Estrategia de despliegue de la aplicación.
+- `backend/`: API Spring Boot, Dockerfile, Compose y migraciones.
+- `database/`: SQL y recursos de base de datos.
+- `docs/`: documentación técnica y operativa.
+- `lib/` y archivos del proyecto Flutter: aplicación móvil.
+- `docker-compose.yml`: entorno PostgreSQL de la raíz.
+- `CONTRIBUTING.md`: reglas de colaboración y Git Flow.
+- `.env.example`: plantilla de variables para el entorno de la raíz.
+
+La estructura debe actualizarse cuando se incorporen o reorganicen componentes.
+
+## 8. Flujo de trabajo Git
+
+El repositorio documenta un flujo basado en Git Flow:
+
+- `main`: versiones estables.
+- `develop`: integración del desarrollo.
+- `feature/*`, `fix/*` y `docs/*`: cambios de funcionalidad, correcciones y documentación.
+- `release/*` y `hotfix/*`: preparación de versiones y correcciones urgentes.
+
+Las contribuciones se proponen mediante Pull Requests conforme a `CONTRIBUTING.md`. Al 30 de noviembre de 2026, GitHub tiene activos los rulesets `Proteccion-main` y `Proteccion-develop`: ambos exigen Pull Request y al menos una aprobación, y bloquean la eliminación y los force pushes en sus respectivas ramas.
+
+## 9. Decisiones y validaciones pendientes
+
+Se requiere acuerdo y/o evidencia del equipo para:
+
+1. Definir el Compose y la versión de PostgreSQL que serán el estándar de desarrollo.
+2. Acordar una estrategia única de inicialización y migración de esquema.
+3. Confirmar la conexión efectiva de la API con la base de datos del entorno elegido.
+4. Ejecutar y registrar pruebas de salud, persistencia y reinicio de servicios.
+5. Validar la integración móvil–API, incluyendo autenticación y formato de respuestas.
+6. Confirmar el alcance y estado del panel administrativo.
+7. Confirmar la arquitectura móvil que realmente se adoptará.
+8. Definir la estrategia de despliegue, cuando el alcance del proyecto la requiera.
+
+**Criterio de documentación:** una tecnología presente en archivos de configuración se registra como configuración observada; una funcionalidad solo se considera verificada cuando existen pruebas o evidencia de ejecución. Los acuerdos pendientes no se presentan como decisiones aprobadas.
 
 ---
 

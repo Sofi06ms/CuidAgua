@@ -182,12 +182,12 @@ Las credenciales se obtienen del archivo `.env` de cada integrante.
 
 ## Ejecución del sistema completo (API + Flutter)
 
-> Esta sección explica cómo correr la API con Keycloak y la app Flutter. Se usa el `docker-compose.yml` de la carpeta `backend`, **no** el de la raíz: ambos usan el puerto 5432 y no deben correr al mismo tiempo.
+> Esta sección explica cómo correr la API y la app Flutter en el entorno integrado actual.
 
-### 1. Backend (rama `feature/logica-servicios`)
+### 1. Backend (rama `develop`)
 
 ```bash
-git checkout feature/logica-servicios
+git checkout develop
 cd backend
 docker-compose up -d --build
 ```
@@ -204,21 +204,27 @@ Si el puerto 5432 está ocupado, detener primero el contenedor de la raíz (`doc
 ```bash
 git checkout feature/integraciones-asincronas_flutter
 flutter pub get
-flutter run -d chrome
+flutter run -d chrome --dart-define=DEMO_CORREO=<correo> --dart-define=DEMO_CONTRASENA=<contraseña>
 ```
 
-### Servicios y usuario de prueba
+Sin las dos variables, la app muestra los datos pero no permite enviar reportes.
+
+### Servicios
 
 | Servicio | URL |
 |---|---|
 | API Spring Boot | http://localhost:8080/api |
 | Keycloak | http://localhost:8180 (realm `cuidagua`, client_id `cuidagua-app`) |
 
-Usuario de prueba para la app: `ciudadano1` / `ciudadano123` (solo pruebas escolares).
-
 ### Contrato de la API usada por Flutter
 
-`POST /api/reportes` (requiere token Bearer de Keycloak):
+`POST /api/auth/login`:
+
+```json
+{ "correo": "...", "contrasena": "..." }
+```
+
+`POST /api/reportes` (requiere el token Bearer que devuelve el login):
 
 ```json
 { "descripcion": "...", "categoria": "fuga", "zonaId": 1, "latitud": 20.17, "longitud": -98.05 }

@@ -80,7 +80,7 @@ El proyecto utiliza una arquitectura cliente-servidor y un repositorio centraliz
 
 
 
-- **Base de datos:** PostgreSQL 17.
+- **Base de datos:** PostgreSQL 16 para el entorno integrado de la API (`backend/`). El Compose heredado de la raíz conserva PostgreSQL 17 y la base `cuidagua_db`.
 
 - **Contenedores:** Docker.
 
@@ -201,6 +201,10 @@ Para conocer los procedimientos detallados de creación, publicación e integrac
 
 
 ## Configuración del entorno local
+
+
+
+> **Importante:** los comandos `docker compose` ejecutados desde la raíz levantan únicamente el entorno heredado de PostgreSQL 17 (`cuidagua_db`). Para ejecutar la API integrada con PostgreSQL 16, Keycloak y Flyway, sigue las instrucciones de [`backend/README.md`](backend/README.md) y utiliza `backend/docker-compose.yml`. No levantes ambos Compose simultáneamente con sus puertos predeterminados: ambos publican PostgreSQL en `5432`.
 
 
 
@@ -341,6 +345,10 @@ docker compose up -d
 
 
 ## Configuración de la base de datos
+
+
+
+La siguiente configuración corresponde exclusivamente al Compose heredado de la raíz; **no es la base de datos que utiliza la API integrada del backend**. La API utiliza PostgreSQL 16, la base `cuidagua` y migraciones Flyway. Consulta [`docs/DECISIONES_TECNICAS.md`](docs/DECISIONES_TECNICAS.md) y [`backend/README.md`](backend/README.md) para el entorno integrado.
 
 
 

@@ -7,7 +7,7 @@ PostgreSQL 16. Aquí está todo lo de la base de datos del proyecto: el esquema 
 | [`cuidagua_db.sql`](cuidagua_db.sql) | Esquema completo: 8 tablas, restricciones, índices, secuencia del folio y catálogos (zonas y colonias). |
 | [`datos_prueba.sql`](datos_prueba.sql) | Datos de ejemplo: 5 usuarios (uno por rol + demo de la app), 7 reportes, historial, asignaciones, evidencias y 4 avisos. |
 | [`consultas.sql`](consultas.sql) | Las consultas de cada pantalla (app del ciudadano, panel del administrador y avisos). Las que modifican datos terminan en `ROLLBACK`. |
-| [`pruebas/validar_bd.sh`](pruebas/validar_bd.sh) | Validación automática: compara el esquema con Flyway y prueba los datos y las consultas (ver sección 6). |
+| [`pruebas/validar_bd.sh`](pruebas/validar_bd.sh) | Validación automática: compara el esquema con Flyway y prueba los datos y las consultas (ver sección 6; la validación manual está en la sección 7). |
 
 ## 1. Una sola fuente de verdad
 
@@ -280,7 +280,23 @@ docker compose exec -e PGUSER=cuidagua db bash /tmp/validacion/database/pruebas/
 ```
 Debe terminar con `RESULTADO: VALIDACIÓN EXITOSA`.
 
-## 7. Seguridad
+## 7. Validación manual de los scripts
+
+Además de la validación automática, los scripts se probaron a mano en una instancia limpia de PostgreSQL 16 en Docker (puerto 5433), aparte de la base del backend para no afectarla.
+
+**Comandos utilizados (Windows PowerShell):**
+```
+Get-Content database/cuidagua_db.sql   | docker exec -i pg-pruebas-bd psql -U admin -d cuidagua_test
+Get-Content database/datos_prueba.sql  | docker exec -i pg-pruebas-bd psql -U admin -d cuidagua_test
+Get-Content database/consultas.sql     | docker exec -i pg-pruebas-bd psql -U admin -d cuidagua_test
+```
+
+**Resultados:**
+- Esquema: 8 tablas e índices creados correctamente.
+- Datos: registros de usuarios, zonas y reportes insertados sin errores.
+- Consultas: todos los JOIN y agrupaciones devolvieron resultados válidos.
+
+## 8. Seguridad
 
 - Las contraseñas **no** se guardan en esta base: las maneja Keycloak.
 - La consulta pública de reportes (`GET /api/reportes` sin sesión) no expone nombre, descripción, dirección, coordenadas ni evidencias. Solo el panel (ADMIN o PERSONAL) ve el reporte completo.

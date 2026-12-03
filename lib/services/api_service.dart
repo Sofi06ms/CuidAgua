@@ -21,14 +21,14 @@ class ApiService {
                 : 'http://10.0.2.2:8080/api'),
         _client = client ?? http.Client();
 
-  // 1. OBTENER TOKEN (Nuevo login de Alonso)
-  Future<String> _obtenerToken() async {
+  // 1. LOGIN DINÁMICO (Tokens de autenticación)
+  Future<String> _obtenerToken(String correo, String password) async {
     final response = await _client.post(
       Uri.parse('$baseUrl/auth/login'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
-        'correo': 'maria@correo.mx',
-        'password': '1234',
+        'correo': correo,
+        'password': password,
       }),
     ).timeout(const Duration(seconds: 10));
 
@@ -37,80 +37,87 @@ class ApiService {
     }
     
     final Map<String, dynamic> data = jsonDecode(response.body);
-    // La API de Alonso devuelve el token dentro de "datos" -> "accessToken"
     return data['datos']['accessToken']; 
   }
 
-  // 2. ENVIAR REPORTE (POST con token Bearer)
-  Future<bool> enviarReporte(
-    String descripcion,
-    String categoria,
-    int zonaId, {
-    double? latitud,
-    double? longitud,
-  }) async {
+  // 2. REGISTRO CON APELLIDOS
+  Future<bool> registrarUsuario(String nombre, String apellidos, String correo, String password) async {
+    try {
+      final response = await _client.post(
+        Uri.parse('$baseUrl/usuarios/registro'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'nombre': nombre,
+          'apellidos': apellidos, // <-- AGREGADO
+          'correo': correo,
+          'password': password,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 201 || response.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // 3. ENVIAR REPORTE CON TOKEN 
+  Future<bool> enviarReporte(String descripcion, String categoria, int zonaId) async {
     if (useMockData) {
       await Future.delayed(const Duration(seconds: 1));
       return true;
     }
 
     try {
-      final token = await _obtenerToken();
+      final token = await _obtenerToken('maria@correo.mx', '1234');
+      final response = await _client.post(
+        Uri.parse('$baseUrl/reportes'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token', // <-- TOKEN AGREGADO
+        },
+        body: jsonEncode({
+          'descripcion': descripcion,
+          'categoria': categoria,
+          'zonaId': zonaId,
+        }),
+      ).timeout(const Duration(seconds: 10));
 
-      final Map<String, dynamic> cuerpo = {
-        'descripcion': descripcion,
-        'categoria': categoria,
-        'zonaId': zonaId,
-      };
-      if (latitud != null && longitud != null) {
-        cuerpo['latitud'] = latitud;
-        cuerpo['longitud'] = longitud;
-      }
-
-      final response = await _client
-          .post(
-            Uri.parse('$baseUrl/reportes'),
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'Authorization': 'Bearer $token',
-            },
-            body: jsonEncode(cuerpo),
-          )
-          .timeout(const Duration(seconds: 10));
-
-      if ([200, 201, 202, 204].contains(response.statusCode)) {
-        return true;
-      }
-      throw Exception('POST ${response.statusCode}: ${response.body}');
-    } on TimeoutException {
-      throw Exception('Tiempo de espera agotado');
+      return response.statusCode == 201 || response.statusCode == 200;
+    } catch (e) {
+      return false;
     }
   }
 
-  // 3. CONSULTAR REPORTES (GET)
-  Future<List<Reporte>> consultarReportes() async {
-    if (useMockData) {
-      await Future.delayed(const Duration(seconds: 2));
-      return [
-        Reporte(id: 1, descripcion: 'Fuga en la esquina (Mock)', categoria: 'fuga', estado: 'pendiente'),
-      ];
-    }
-
+  // 4. ACTUALIZAR ESTADO (Ruta correcta)
+  Future<bool> actualizarEstadoReporte(int reporteId, String nuevoEstado) async {
     try {
-      final response = await _client
-          .get(
-            Uri.parse('$baseUrl/reportes'),
-            headers: {'Accept': 'application/json'},
-          )
-          .timeout(const Duration(seconds: 10));
+      final token = await _obtenerToken('admin@cuidagua.mx', 'admin123');
+      final response = await _client.patch(
+        Uri.parse('$baseUrl/reportes/$reporteId/estado'), // <-- RUTA CORREGIDA
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'estado': nuevoEstado}),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // 5. CONSULTAR REPORTES (Llave 'datos')
+  Future<List<Reporte>> consultarReportes() async {
+    try {
+      final response = await _client.get(
+        Uri.parse('$baseUrl/reportes'),
+        headers: {'Accept': 'application/json'},
+      ).timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {
         final Map<String, dynamic> body = jsonDecode(response.body);
-        final List<dynamic> listaDatos = body['datos'] ?? [];
-        return listaDatos
-            .map((item) => Reporte.fromJson(Map<String, dynamic>.from(item as Map)))
-            .toList();
+        final List<dynamic> listaDatos = body['datos'] ?? []; // <-- LLAVE DATOS
+        return listaDatos.map((item) => Reporte.fromJson(Map<String, dynamic>.from(item as Map))).toList();
       }
       throw Exception('Error del servidor: HTTP ${response.statusCode}');
     } catch (e) {
@@ -118,29 +125,18 @@ class ApiService {
     }
   }
 
-  // 4. OBTENER AVISOS DE SUMINISTRO (GET)
+  // 6. OBTENER AVISOS
   Future<List<AvisoSuministro>> obtenerAvisosSuministro() async {
-    if (useMockData) {
-      await Future.delayed(const Duration(seconds: 1));
-      return [
-        AvisoSuministro(id: 1, titulo: 'Corte programado (Mock)', mensaje: 'Mantenimiento', zonaId: 1),
-      ];
-    }
-
     try {
-      final response = await _client
-          .get(
-            Uri.parse('$baseUrl/avisos'),
-            headers: {'Accept': 'application/json'},
-          )
-          .timeout(const Duration(seconds: 10));
+      final response = await _client.get(
+        Uri.parse('$baseUrl/avisos'),
+        headers: {'Accept': 'application/json'},
+      ).timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {
         final Map<String, dynamic> body = jsonDecode(response.body);
-        final List<dynamic> listaDatos = body['datos'] ?? [];
-        return listaDatos
-            .map((item) => AvisoSuministro.fromJson(Map<String, dynamic>.from(item as Map)))
-            .toList();
+        final List<dynamic> listaDatos = body['datos'] ?? []; // <-- LLAVE DATOS
+        return listaDatos.map((item) => AvisoSuministro.fromJson(Map<String, dynamic>.from(item as Map))).toList();
       }
       throw Exception('Error al cargar avisos: HTTP ${response.statusCode}');
     } catch (e) {
@@ -148,35 +144,25 @@ class ApiService {
     }
   }
 
-  // 5. OBTENER ZONAS (GET). Si la ruta no responde, usa las zonas por defecto.
+  // 7. OBTENER ZONAS
   Future<List<Zona>> obtenerZonas() async {
-    final porDefecto = [
-      Zona(id: 1, nombre: 'Zona Norte'),
-      Zona(id: 2, nombre: 'Zona Centro'),
-      Zona(id: 3, nombre: 'Zona Sur'),
-    ];
-    if (useMockData) return porDefecto;
-
     try {
-      final response = await _client
-          .get(
-            Uri.parse('$baseUrl/zonas'),
-            headers: {'Accept': 'application/json'},
-          )
-          .timeout(const Duration(seconds: 10));
+      final response = await _client.get(
+        Uri.parse('$baseUrl/zonas'),
+        headers: {'Accept': 'application/json'},
+      ).timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
         final lista = decoded is Map ? (decoded['datos'] ?? []) : decoded;
-        final zonas = (lista as List)
-            .map((e) => Zona.fromJson(Map<String, dynamic>.from(e as Map)))
-            .toList();
-        if (zonas.isNotEmpty) return zonas;
+        return (lista as List).map((e) => Zona.fromJson(Map<String, dynamic>.from(e as Map))).toList();
       }
-    } catch (_) {
-      // Si falla, se usan las zonas por defecto
-    }
-    return porDefecto;
+    } catch (_) {}
+    return [
+      Zona(id: 1, nombre: 'Zona Norte'),
+      Zona(id: 2, nombre: 'Zona Centro'),
+      Zona(id: 3, nombre: 'Zona Sur'),
+    ];
   }
 
   void dispose() {

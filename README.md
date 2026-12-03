@@ -163,7 +163,7 @@ Para volver a iniciarlos:
 docker compose up -d
 ```
 
-**Importante:** no utilizar `docker compose down -v` salvo que se desee eliminar también el volumen de PostgreSQL y, con él, los datos almacenados.
+**Importante:** No utilices docker compose down -v a menos que quieras eliminar permanentemente el volumen de PostgreSQL y todos los datos almacenados en la base de datos local. Si solo deseas detener los servicios sin perder datos, utiliza docker compose down (sin la -v).
 
 ## Configuración de la base de datos
 

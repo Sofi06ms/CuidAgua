@@ -22,6 +22,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -61,17 +63,23 @@ public class ReporteController {
     }
 
     @Operation(summary = "Consultar reportes",
-            description = "Público. Devuelve un resumen anonimizado; no incluye identidad, coordenadas, dirección ni evidencias. Filtros opcionales y combinables.")
+            description = """
+                    Público. Sin token (o con rol CIUDADANO) devuelve un resumen anonimizado: sin descripción, \
+                    identidad, coordenadas, dirección ni evidencias. Con token de ADMIN o PERSONAL devuelve el \
+                    reporte completo (lo necesita el panel). Filtros opcionales y combinables.""")
     @GetMapping
-    public ResponseEntity<ApiResponse<List<ReportePublicoResponse>>> listar(
+    public ResponseEntity<ApiResponse<List<?>>> listar(
             @Parameter(description = "pendiente, en_revision, en_proceso, resuelto o rechazado")
             @RequestParam(required = false) EstadoReporte estado,
             @Parameter(description = "fuga, tuberia_danada, falta_suministro, baja_presion, agua_turbia, drenaje u otro")
             @RequestParam(required = false) CategoriaReporte categoria,
             @Parameter(description = "Id de la zona (GET /api/zonas)")
-            @RequestParam(required = false) Integer zonaId) {
-        List<ReportePublicoResponse> reportes = reporteService.listar(new ReporteFiltro(estado, categoria, zonaId))
-                .stream().map(ReportePublicoResponse::desde).toList();
+            @RequestParam(required = false) Integer zonaId,
+            Authentication autenticacion) {
+        List<ReporteResponse> completos = reporteService.listar(new ReporteFiltro(estado, categoria, zonaId));
+        List<?> reportes = esPersonalOAdmin(autenticacion)
+                ? completos
+                : completos.stream().map(ReportePublicoResponse::desde).toList();
         return ResponseEntity.ok(ApiResponse.ok("Se encontraron " + reportes.size() + " reportes", reportes));
     }
 
@@ -91,10 +99,12 @@ public class ReporteController {
         return ResponseEntity.ok(ApiResponse.ok("Resumen de reportes", reporteService.resumen()));
     }
 
-    @Operation(summary = "Detalle público de un reporte", description = "Devuelve solo el resumen anonimizado. 404 si no existe.")
+    @Operation(summary = "Detalle de un reporte",
+            description = "Público y anonimizado; completo con token de ADMIN o PERSONAL. 404 si no existe.")
     @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<ReportePublicoResponse>> obtener(@PathVariable Integer id) {
-        ReportePublicoResponse reporte = ReportePublicoResponse.desde(reporteService.obtener(id));
+    public ResponseEntity<ApiResponse<?>> obtener(@PathVariable Integer id, Authentication autenticacion) {
+        ReporteResponse completo = reporteService.obtener(id);
+        Object reporte = esPersonalOAdmin(autenticacion) ? completo : ReportePublicoResponse.desde(completo);
         return ResponseEntity.ok(ApiResponse.ok("Reporte encontrado", reporte));
     }
 
@@ -135,5 +145,15 @@ public class ReporteController {
                                                                    @AuthenticationPrincipal Jwt jwt) {
         ReporteResponse actualizado = reporteService.actualizar(id, request, UsuarioToken.desde(jwt));
         return ResponseEntity.ok(ApiResponse.ok("Reporte actualizado", actualizado));
+    }
+
+    /** El panel (ADMIN o PERSONAL) ve los datos completos; la consulta pública, solo el resumen anonimizado. */
+    private static boolean esPersonalOAdmin(Authentication autenticacion) {
+        if (autenticacion == null || !autenticacion.isAuthenticated()) {
+            return false;
+        }
+        return autenticacion.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(rol -> rol.equals("ROLE_ADMIN") || rol.equals("ROLE_PERSONAL"));
     }
 }

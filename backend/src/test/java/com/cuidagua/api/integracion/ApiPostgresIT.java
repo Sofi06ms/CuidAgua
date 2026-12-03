@@ -225,10 +225,23 @@ class ApiPostgresIT {
     void obtenerReportePorIdYReporteInexistente() throws Exception {
         int id = crearReporte("fuga", ZONA_CENTRO);
 
+        // Consulta pública: resumen anonimizado, sin datos del ciudadano
         mockMvc.perform(get("/api/reportes/{id}", id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.datos.id").value(id))
+                .andExpect(jsonPath("$.datos.usuario").doesNotExist())
+                .andExpect(jsonPath("$.datos.descripcion").doesNotExist());
+
+        // El panel (PERSONAL o ADMIN) ve el reporte completo
+        mockMvc.perform(get("/api/reportes/{id}", id).with(PERSONAL1))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.datos.usuario").value("Nombre ciudadano1"));
+        mockMvc.perform(get("/api/reportes").with(ADMIN1))
+                .andExpect(jsonPath("$.datos[0].usuario").value("Nombre ciudadano1"));
+
+        // Un ciudadano con token también recibe solo el resumen
+        mockMvc.perform(get("/api/reportes/{id}", id).with(CIUDADANO1))
+                .andExpect(jsonPath("$.datos.usuario").doesNotExist());
 
         mockMvc.perform(get("/api/reportes/{id}", id + 1000))
                 .andExpect(status().isNotFound())

@@ -185,6 +185,33 @@ class ReporteControllerTest {
     }
 
     @Test
+    void elPanelConTokenDePersonalOAdminRecibeElReporteCompleto() throws Exception {
+        when(reporteService.listar(any())).thenReturn(List.of(reporte(EstadoReporte.PENDIENTE)));
+        when(reporteService.obtener(1)).thenReturn(reporte(EstadoReporte.PENDIENTE));
+
+        mockMvc.perform(get("/api/reportes").with(token("admin1", "ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.datos[0].descripcion").exists())
+                .andExpect(jsonPath("$.datos[0].usuario").exists());
+
+        mockMvc.perform(get("/api/reportes/1").with(token("personal1", "PERSONAL")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.datos.descripcion").exists())
+                .andExpect(jsonPath("$.datos.usuario").exists());
+    }
+
+    @Test
+    void unCiudadanoConTokenRecibeSoloElResumenPublico() throws Exception {
+        when(reporteService.listar(any())).thenReturn(List.of(reporte(EstadoReporte.PENDIENTE)));
+
+        mockMvc.perform(get("/api/reportes").with(token("ciudadano1", "CIUDADANO")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.datos[0].folio").value("CA-2026-000001"))
+                .andExpect(jsonPath("$.datos[0].usuario").doesNotExist())
+                .andExpect(jsonPath("$.datos[0].descripcion").doesNotExist());
+    }
+
+    @Test
     void detallePublicoDeReporteOmiteDatosPersonalesYUbicacionPrecisa() throws Exception {
         when(reporteService.obtener(1)).thenReturn(reporte(EstadoReporte.PENDIENTE));
 

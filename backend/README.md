@@ -284,8 +284,8 @@ Sin token responde **401**. La app lo puede llamar justo después de iniciar ses
 | Método | Ruta                           | Acceso                          | Descripción |
 |--------|--------------------------------|---------------------------------|-------------|
 | POST   | `/api/reportes`                | Token (cualquier usuario)       | Registra una incidencia: inicia en `pendiente` y recibe un folio. |
-| GET    | `/api/reportes`                | Público                         | Lista reportes, más recientes primero. Acepta filtros (ver abajo). |
-| GET    | `/api/reportes/{id}`           | Público                         | Detalle de un reporte. 404 si no existe. |
+| GET    | `/api/reportes`                | Público                         | Lista reportes, más recientes primero. Acepta filtros (ver abajo). Sin token o como ciudadano: **resumen anonimizado** (sin descripción, nombre, ubicación, coordenadas ni evidencias). Con token de **ADMIN** o **PERSONAL**: reporte completo, para el panel. |
+| GET    | `/api/reportes/{id}`           | Público                         | Detalle de un reporte (mismas reglas: anonimizado o completo según el rol). 404 si no existe. El ciudadano ve sus reportes completos en `/api/reportes/mios`. |
 | GET    | `/api/reportes/mios`           | Token (cualquier usuario)       | Reportes creados por el usuario del token. |
 | GET    | `/api/reportes/{id}/historial` | Token (cualquier usuario)       | Cambios de estado del reporte, del más antiguo al más reciente. |
 | PATCH  | `/api/reportes/{id}/estado`    | Token con rol **ADMIN** o **PERSONAL** | Cambia el estado y lo guarda en `historial_estados`. |

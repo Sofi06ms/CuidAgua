@@ -110,37 +110,24 @@ El proyecto utiliza una arquitectura cliente-servidor y un repositorio centraliz
 
 
 
-La estructura inicial del repositorio es la siguiente:
-
-
+La estructura actual del repositorio separa la aplicación Flutter, el backend y los recursos de base de datos y documentación:
 
 ```text
-
 CuidAgua/
-
-├── .gitignore
-
-├── .env.example
-
+├── android/, ios/, web/, windows/, linux/, macos/
+├── lib/                         # Código de la aplicación Flutter
+├── test/                        # Pruebas de Flutter
+├── backend/                     # API Spring Boot, Docker, Keycloak y migraciones Flyway
+├── database/                    # Scripts SQL heredados y recursos de prueba
+├── docs/                        # Decisiones y documentación técnica
+├── .devcontainer/               # Configuración de entornos de desarrollo
+├── docker-compose.yml           # Compose heredado de PostgreSQL 17 en la raíz
+├── pubspec.yaml                 # Dependencias y configuración de Flutter
 ├── CONTRIBUTING.md
-
-├── README.md
-
-├── docker-compose.yml
-
-├── database/
-
-├── docs/
-
-│   └── DECISIONES_TECNICAS.md
-
-└── scripts/
-
+└── README.md
 ```
 
-
-
-Conforme avance el desarrollo, se incorporarán los directorios correspondientes al frontend móvil, backend y panel administrativo.
+El panel administrativo y las interfaces se encuentran en desarrollo; consulta la estructura y el estado de cada módulo antes de asumir que una funcionalidad está terminada.
 
 
 

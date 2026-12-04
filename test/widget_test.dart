@@ -1,46 +1,74 @@
-import 'package:flutter_test/flutter_test.dart';
+import 'dart:convert';
 
-import 'package:cuidagua_app/models/models.dart';
+import 'package:cuidagua_app/screens/dashboard_screen.dart';
+import 'package:cuidagua_app/services/api_service.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+bool fallanZonas = false;
+
+Future<http.Response> backend(http.Request req) async {
+  Object datos = [];
+  if (req.url.path.endsWith('/auth/login')) {
+    datos = {'accessToken': 'abc', 'refreshToken': 'ref'};
+  } else if (req.url.path.endsWith('/zonas')) {
+    if (fallanZonas) return http.Response('error', 500);
+    datos = [
+      {'id': 1, 'nombre': 'Centro'}
+    ];
+  }
+  return http.Response(jsonEncode({'datos': datos}), 200);
+}
+
+Future<void> abrir(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(900, 2000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(MaterialApp(
+    home: DashboardScreen(
+      api: ApiService(
+          baseUrl: 'http://prueba/api', client: MockClient(backend)),
+      recordarSesion: false,
+    ),
+  ));
+  await tester.pumpAndSettle();
+}
+
+bool puedeEnviar(WidgetTester tester) =>
+    tester.widget<ButtonStyleButton>(find.byKey(const Key('enviar'))).enabled;
 
 void main() {
-  group('Modelos de la API', () {
-    test('Reporte.fromJson convierte campos y valores numéricos', () {
-      final reporte = Reporte.fromJson({
-        'id': 12,
-        'descripcion': 'Fuga de agua',
-        'ubicacion': 'Colonia Centro',
-        'fecha': '2026-12-03',
-      });
+  setUp(() {
+    Sesion.cerrar();
+    fallanZonas = false;
+  });
 
-      expect(reporte.id, 12);
-      expect(reporte.descripcion, 'Fuga de agua');
-      expect(reporte.ubicacion, 'Colonia Centro');
-      expect(reporte.fecha, '2026-12-03');
-    });
+  testWidgets('iniciar y cerrar sesion', (tester) async {
+    await abrir(tester);
+    expect(find.byKey(const Key('enviar')), findsNothing);
 
-    test('AvisoSuministro.fromJson convierte los datos del aviso', () {
-      final aviso = AvisoSuministro.fromJson({
-        'id': '7',
-        'titulo': 'Corte programado',
-        'detalle': 'Mantenimiento de la red',
-        'coloniaAfectada': 'Las Flores',
-      });
+    await tester.enterText(find.byKey(const Key('correo')), 'a@b.mx');
+    await tester.enterText(find.byKey(const Key('contrasena')), 'clave1');
+    await tester.tap(find.byKey(const Key('entrar')));
+    await tester.pumpAndSettle();
+    expect(puedeEnviar(tester), isTrue);
 
-      expect(aviso.id, 7);
-      expect(aviso.titulo, 'Corte programado');
-      expect(aviso.detalle, 'Mantenimiento de la red');
-      expect(aviso.coloniaAfectada, 'Las Flores');
-    });
+    await tester.tap(find.byKey(const Key('salir')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('entrar')), findsOneWidget);
+  });
 
-    test('los modelos aplican valores seguros cuando faltan campos', () {
-      final reporte = Reporte.fromJson({});
-      final aviso = AvisoSuministro.fromJson({});
+  testWidgets('permite reintentar las zonas', (tester) async {
+    Sesion.accessToken = 'abc';
+    fallanZonas = true;
+    await abrir(tester);
+    expect(puedeEnviar(tester), isFalse);
 
-      expect(reporte.id, 0);
-      expect(reporte.descripcion, 'Sin descripción');
-      expect(aviso.id, 0);
-      expect(aviso.titulo, 'Sin título');
-      expect(aviso.coloniaAfectada, 'General');
-    });
+    fallanZonas = false;
+    await tester.tap(find.byKey(const Key('reintentar')));
+    await tester.pumpAndSettle();
+    expect(puedeEnviar(tester), isTrue);
   });
 }

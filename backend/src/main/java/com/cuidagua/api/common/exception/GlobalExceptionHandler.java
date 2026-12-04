@@ -60,6 +60,19 @@ public class GlobalExceptionHandler {
         return respuesta(HttpStatus.CONFLICT, "No se puede realizar la operación", Map.of(ex.getCampo(), ex.getMessage()));
     }
 
+    /** Correo o contraseña incorrectos, o sesión vencida (POST /api/auth/login y /api/auth/refresh). */
+    @ExceptionHandler(AutenticacionException.class)
+    public ResponseEntity<ApiResponse<Void>> manejarAutenticacion(AutenticacionException ex) {
+        return respuesta(HttpStatus.UNAUTHORIZED, ex.getMessage(), Map.of(ex.getCampo(), ex.getMessage()));
+    }
+
+    /** Keycloak caído o mal configurado. */
+    @ExceptionHandler(ServicioNoDisponibleException.class)
+    public ResponseEntity<ApiResponse<Void>> manejarServicioNoDisponible(ServicioNoDisponibleException ex) {
+        return respuesta(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(),
+                Map.of("servicio", "Intenta de nuevo en unos momentos"));
+    }
+
     /** JSON mal formado, valores de enum desconocidos o fechas con formato incorrecto. */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> manejarJsonInvalido(HttpMessageNotReadableException ex) {

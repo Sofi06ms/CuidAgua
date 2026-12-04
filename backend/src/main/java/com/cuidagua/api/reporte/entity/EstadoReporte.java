@@ -10,14 +10,17 @@ import java.util.Set;
  * Estados del ciclo de vida de un reporte (columna reportes.estado). Todo reporte nuevo inicia en "pendiente".
  *
  * <pre>
- * pendiente   -> en_revision | resuelto | rechazado
- * en_revision -> resuelto | rechazado
+ * pendiente   -> en_revision | en_proceso | resuelto | rechazado
+ * en_revision -> en_proceso | resuelto | rechazado
+ * en_proceso  -> resuelto | rechazado
  * resuelto, rechazado: estados finales
  * </pre>
  */
 public enum EstadoReporte implements ValorCatalogo {
     PENDIENTE("pendiente"),
     EN_REVISION("en_revision"),
+    /** La cuadrilla ya está trabajando en el problema (lo usa el panel del administrador). */
+    EN_PROCESO("en_proceso"),
     RESUELTO("resuelto"),
     RECHAZADO("rechazado");
 
@@ -41,8 +44,9 @@ public enum EstadoReporte implements ValorCatalogo {
     /** Estados a los que se puede pasar desde este. */
     public Set<EstadoReporte> siguientesPermitidos() {
         return switch (this) {
-            case PENDIENTE -> EnumSet.of(EN_REVISION, RESUELTO, RECHAZADO);
-            case EN_REVISION -> EnumSet.of(RESUELTO, RECHAZADO);
+            case PENDIENTE -> EnumSet.of(EN_REVISION, EN_PROCESO, RESUELTO, RECHAZADO);
+            case EN_REVISION -> EnumSet.of(EN_PROCESO, RESUELTO, RECHAZADO);
+            case EN_PROCESO -> EnumSet.of(RESUELTO, RECHAZADO);
             case RESUELTO, RECHAZADO -> EnumSet.noneOf(EstadoReporte.class);
         };
     }

@@ -121,6 +121,14 @@ El realm `cuidagua` se importa al crear el contenedor de Keycloak e incluye:
 | `ciudadano1` | `ciudadano123` | CIUDADANO           | `ciudadano`     |
 | `personal1`  | `personal123`  | PERSONAL, CIUDADANO | `personal`      |
 | `admin1`     | `admin123`     | ADMIN, CIUDADANO    | `administrador` |
+| `maria@correo.mx` (usuario `maria.gonzalez`) | `1234` | CIUDADANO | `ciudadano` |
+| `admin@cuidagua.mx` (usuario `laura.mendez`) | `admin123` | ADMIN, CIUDADANO | `administrador` |
+
+Los dos últimos son los que vienen escritos en la pantalla de inicio de sesión de la app (ciudadano y panel), para que la demo entre directo.
+
+Estos usuarios tienen un `id` fijo en el JSON, así que su `sub` (y su `keycloak_id` en la tabla `usuarios`) no cambia aunque se recree Keycloak.
+
+También incluye el cliente confidencial `cuidagua-api` (con cuenta de servicio), que la API usa para crear las cuentas de `POST /api/auth/registro`. Su secret es de desarrollo (ver [Seguridad y usuarios](#seguridad-y-usuarios)).
 
 > Las credenciales y la configuración de Keycloak son **solo para desarrollo**.
 
@@ -152,7 +160,23 @@ curl http://localhost:8080/actuator/health
 | `mvn test`   | Pruebas de controladores, validaciones, seguridad y unitarias (`*Test.java`) | Nada (sin BD ni Keycloak) |
 | `mvn verify` | Lo anterior + pruebas de integración API ↔ PostgreSQL (`*IT.java`) | PostgreSQL en marcha |
 
-Las pruebas de integración recorren controlador → servicio → repositorio → PostgreSQL con las migraciones reales. Usan el esquema **`pruebas`** de la base `cuidagua`, que **se vacía y se vuelve a migrar en cada ejecución**, así que no tocan los datos de desarrollo del esquema `public`. Solo se simula el token de Keycloak. Para usar otra base, define `DB_URL_TEST`.
+Las pruebas de integración son dos:
+
+- **`ApiPostgresIT`**: recorre controlador → servicio → repositorio → PostgreSQL con las migraciones reales (reportes, avisos, colonias, prioridad, estados, horario, historial). Usa el esquema **`pruebas`**, que **se vacía y se vuelve a migrar en cada ejecución**. Solo se simula el token de Keycloak. Para usar otra base, define `DB_URL_TEST`.
+- **`MigracionesIT`**: prueba las migraciones de Flyway en dos casos, con esquemas propios (`migracion_vacia` y `migracion_existente`): **desde una base vacía** (V1 → V2 → V3) y **sobre una base que ya tenía V1 y V2 con datos** (aplica V3 sin perder información). Revisa tablas, columnas, restricciones, índices y el catálogo de colonias. Para usar otra base, define `DB_URL_MIGRACIONES`.
+
+Ninguna toca los datos de desarrollo del esquema `public`.
+
+Con el backend levantado con Docker (`docker compose up`), se pueden correr sin instalar Maven, desde la carpeta `backend`:
+
+```bash
+docker run --rm -v "${PWD}:/app" -v cuidagua-m2:/root/.m2 -w /app \
+  -e DB_URL_TEST="jdbc:postgresql://host.docker.internal:5432/cuidagua?currentSchema=pruebas" \
+  -e DB_URL_MIGRACIONES="jdbc:postgresql://host.docker.internal:5432/cuidagua" \
+  maven:3.9-eclipse-temurin-21 mvn -B verify
+```
+
+(En PowerShell, escribe el comando en una sola línea, sin las `\`.)
 
 > Si después de borrar o renombrar una migración aparece *"Found more than one migration with version 1"*, quedan archivos viejos en `target/`: ejecuta `mvn clean verify` (o borra la carpeta `target`).
 
@@ -168,6 +192,9 @@ Las pruebas de integración recorren controlador → servicio → repositorio �
 | `KEYCLOAK_ISSUER_URI` | `http://localhost:8180/realms/cuidagua` (valor por defecto) |
 | `KEYCLOAK_ISSUERS`    | Sin definir: usa `KEYCLOAK_ISSUER_URI`. Lista de issuers aceptados, separados por comas |
 | `KEYCLOAK_JWK_SET_URI`| Sin definir: `KEYCLOAK_ISSUER_URI` + `/protocol/openid-connect/certs` |
+| `KEYCLOAK_URL`        | `http://localhost:8180` (valor por defecto). Dirección con la que la API pide tokens y crea cuentas |
+| `KEYCLOAK_ADMIN_CLIENT_SECRET` | `cuidagua-api-secret-dev` (**solo en los Compose locales**). Sin valor, el registro responde 503 |
+| `KEYCLOAK_SECRET_DESARROLLO_PERMITIDO` | `true` (**solo en los Compose locales**). Si no es `true`, la API no arranca con el secret de desarrollo |
 
 Las dos últimas sirven para conectar la app desde un emulador o un celular; se explican en la [sección 9](#9-validación-del-token-desde-emulador-o-celular).
 
@@ -175,19 +202,66 @@ Las dos últimas sirven para conectar la app desde un emulador o un celular; se 
 
 ## 4. Endpoints
 
-Estados, categorías y tipos usan **los mismos valores en minúsculas que la base de datos**, tanto en el JSON como en los filtros.
+Estados, categorías y tipos usan **los mismos valores en minúsculas que la base de datos** en las respuestas. Al **enviarlos** (JSON o filtros) no importan mayúsculas ni guiones bajos: `en_proceso`, `EN_PROCESO` y `enProceso` son lo mismo, así la app puede mandar los valores como los tiene en sus enums.
 
-| Catálogo | Valores |
-|----------|---------|
-| Estado del reporte | `pendiente`, `en_revision`, `resuelto`, `rechazado` |
-| Categoría del reporte | `fuga`, `tuberia_danada`, `falta_suministro`, `baja_presion`, `otro` |
-| Tipo de aviso | `corte`, `restablecimiento`, `mantenimiento`, `baja_presion` |
+| Catálogo | Valores | También se acepta |
+|----------|---------|-------------------|
+| Estado del reporte | `pendiente`, `en_revision`, `en_proceso`, `resuelto`, `rechazado` | |
+| Categoría del reporte | `fuga`, `tuberia_danada`, `falta_suministro`, `baja_presion`, `agua_turbia`, `drenaje`, `otro` | `sin_suministro` / `SINSUMINISTRO` = `falta_suministro` |
+| Prioridad del reporte | `baja`, `media`, `alta` | |
+| Tipo de aviso | `corte`, `restablecimiento`, `mantenimiento`, `baja_presion` | `restablecido` = `restablecimiento` |
+
+### Autenticación (`/api/auth`)
+
+| Método | Ruta                 | Acceso  | Descripción |
+|--------|----------------------|---------|-------------|
+| POST   | `/api/auth/login`    | Público | Inicia sesión con `correo` (o nombre de usuario) y `contrasena`. Devuelve los tokens y el usuario con su `rol`. 401 si son incorrectos. |
+| POST   | `/api/auth/registro` | Público | Crea la cuenta de un **ciudadano** en Keycloak (`nombre`, `correo`, `contrasena` de 6 a 64 caracteres; opcionales `apellidos` y `colonia` o `coloniaId`) y devuelve la sesión ya iniciada. Si no vienen `apellidos`, se toman del nombre completo (`"María González"` → nombre `María`, apellidos `González`); con una sola palabra responde 400. 409 si el correo ya existe. |
+| POST   | `/api/auth/refresh`  | Público | Recibe `refreshToken` y devuelve tokens nuevos sin pedir la contraseña. 401 si ya venció. |
+
+```http
+POST /api/auth/login
+Content-Type: application/json
+
+{ "correo": "ciudadano1@cuidagua.local", "contrasena": "ciudadano123" }
+```
+
+```json
+{
+  "exito": true,
+  "mensaje": "Sesión iniciada",
+  "datos": {
+    "accessToken": "eyJhbGciOi...",
+    "tipoToken": "Bearer",
+    "expiraEn": 1800,
+    "refreshToken": "eyJhbGciOi...",
+    "refreshExpiraEn": 1800,
+    "usuario": { "id": 1, "nombre": "Carla Ciudadana", "correo": "ciudadano1@cuidagua.local", "rol": "ciudadano",
+                 "coloniaId": null, "colonia": null }
+  }
+}
+```
+
+- `correo` también acepta el nombre de usuario (`ciudadano1`) y los nombres de campo `usuario` o `username`.
+- Registro y refresh responden con el mismo `datos` que el login (registro con **201**).
+- Si Keycloak no responde, las tres rutas devuelven **503**.
+- Las cuentas creadas con `/registro` siempre son de ciudadano. El personal y los administradores se dan de alta en la consola de Keycloak.
+- El registro es **todo o nada**: si no se puede asignar el rol `CIUDADANO`, iniciar la sesión o guardar al usuario en la base, la cuenta recién creada se elimina de Keycloak y la API responde con error (503 o 409). Nunca queda una cuenta a medias con respuesta de éxito.
+- El correo de las cuentas nuevas **no** se marca como verificado (`emailVerified: false`), porque el proyecto no envía correos de confirmación.
 
 ### Zonas (`/api/zonas`)
 
 | Método | Ruta         | Acceso  | Descripción |
 |--------|--------------|---------|-------------|
 | GET    | `/api/zonas` | Público | Lista las zonas (`id`, `nombre`). El `id` se usa como `zonaId` al crear y filtrar. |
+
+### Colonias (`/api/colonias`)
+
+| Método | Ruta            | Acceso  | Descripción |
+|--------|-----------------|---------|-------------|
+| GET    | `/api/colonias` | Público | Lista las colonias (`id`, `nombre`, `zona`). Filtro opcional `?zonaId=1`. |
+
+Colonias iniciales (V3): **Centro** (Zona Centro), **Las Flores** y **Del Valle** (Zona Norte), **San Rafael** y **Jardines** (Zona Sur). Se usan al crear reportes, avisos y cuentas; se pueden mandar por `id` (`coloniaId`) o por nombre (`colonia`).
 
 ### Usuarios (`/api/usuarios`)
 
@@ -210,11 +284,12 @@ Sin token responde **401**. La app lo puede llamar justo después de iniciar ses
 | Método | Ruta                           | Acceso                          | Descripción |
 |--------|--------------------------------|---------------------------------|-------------|
 | POST   | `/api/reportes`                | Token (cualquier usuario)       | Registra una incidencia: inicia en `pendiente` y recibe un folio. |
-| GET    | `/api/reportes`                | Público                         | Lista reportes, más recientes primero. Acepta filtros (ver abajo). |
-| GET    | `/api/reportes/{id}`           | Público                         | Detalle de un reporte. 404 si no existe. |
+| GET    | `/api/reportes`                | Público                         | Lista reportes, más recientes primero. Acepta filtros (ver abajo). Sin token o como ciudadano: **resumen anonimizado** (sin descripción, nombre, ubicación, coordenadas ni evidencias). Con token de **ADMIN** o **PERSONAL**: reporte completo, para el panel. |
+| GET    | `/api/reportes/{id}`           | Público                         | Detalle de un reporte (mismas reglas: anonimizado o completo según el rol). 404 si no existe. El ciudadano ve sus reportes completos en `/api/reportes/mios`. |
 | GET    | `/api/reportes/mios`           | Token (cualquier usuario)       | Reportes creados por el usuario del token. |
 | GET    | `/api/reportes/{id}/historial` | Token (cualquier usuario)       | Cambios de estado del reporte, del más antiguo al más reciente. |
 | PATCH  | `/api/reportes/{id}/estado`    | Token con rol **ADMIN** o **PERSONAL** | Cambia el estado y lo guarda en `historial_estados`. |
+| PATCH  | `/api/reportes/{id}`           | Token con rol **ADMIN** o **PERSONAL** | Cambia el **estado y/o la prioridad** (panel del administrador). Ver abajo. |
 | GET    | `/api/reportes/resumen`        | Token con rol **ADMIN** o **PERSONAL** | Conteos por estado y por categoría para el panel. |
 
 **Filtros de `GET /api/reportes`** (opcionales y combinables):
@@ -257,7 +332,12 @@ Un valor desconocido en un filtro responde 400 con la lista de valores permitido
 
 ### Seguridad y usuarios
 
-- Los tokens son JWT emitidos por Keycloak (realm `cuidagua`, cliente `cuidagua-app`) y se envían en `Authorization: Bearer <token>`.
+- Los tokens son JWT emitidos por Keycloak (realm `cuidagua`, cliente `cuidagua-app`) y se envían en `Authorization: Bearer <token>`. La app los obtiene con `POST /api/auth/login` (o directamente de Keycloak).
+- Para crear cuentas, la API usa el cliente confidencial `cuidagua-api` de Keycloak, cuya cuenta de servicio tiene permisos elevados (`manage-users`, `view-users` y `view-realm`). Por eso su secret está aislado al entorno local:
+  - El valor `cuidagua-api-secret-dev` existe **solo** en `keycloak/realm-cuidagua.json` y en los Compose locales (`docker-compose.yml` y `docker-compose.dev.yml`), junto con `KEYCLOAK_SECRET_DESARROLLO_PERMITIDO=true`.
+  - `application.yml` **no** tiene un secret por defecto: si no se define `KEYCLOAK_ADMIN_CLIENT_SECRET`, la API arranca, el login funciona y el registro responde 503.
+  - Si alguien despliega la API con el secret de desarrollo y sin `KEYCLOAK_SECRET_DESARROLLO_PERMITIDO=true`, **la API no arranca** (error al iniciar). Con el permiso, escribe una advertencia en el log.
+  - Fuera de desarrollo: generar un secret nuevo en Keycloak (*Clients → cuidagua-api → Credentials → Regenerate*) y pasarlo en `KEYCLOAK_ADMIN_CLIENT_SECRET` (por ejemplo en un `.env` que no se sube al repositorio). Nunca subirlo al repositorio.
 - Los roles se leen de `realm_access.roles`: `CIUDADANO`, `PERSONAL` y `ADMIN`.
 - **La API nunca guarda contraseñas.** En la primera petición autenticada de cada persona, la API crea su fila en `usuarios` a partir del token (ver [sección 7](#usuarios-y-keycloak)). Los reportes, avisos e historial se relacionan con esa fila (`usuario_id`, `creado_por_id`, `responsable_id`).
 
@@ -265,14 +345,26 @@ Un valor desconocido en un filtro responde 400 con la lista de valores permitido
 
 | Campo         | Tipo    | Obligatorio | Reglas |
 |---------------|---------|-------------|--------|
-| `categoria`   | texto   | Sí | valor del catálogo de categorías |
-| `descripcion` | texto   | Sí | 10 a 500 caracteres |
-| `zonaId`      | número  | Sí | id existente de `GET /api/zonas` (si no existe: 400) |
+| `categoria`   | texto   | Sí | valor del catálogo de categorías. También se acepta con el nombre **`tipo`** |
+| `descripcion` | texto   | Sí | 3 a 500 caracteres |
+| `zonaId`      | número  | Sí, si no viene la colonia | id existente de `GET /api/zonas` (si no existe: 400) |
+| `coloniaId`   | número  | No | id de `GET /api/colonias`. Si viene la colonia, la zona es la de la colonia |
+| `colonia`     | texto   | No | nombre de la colonia (ej. `"Centro"`), si no se manda `coloniaId` |
+| `ubicacion`   | texto   | No | dirección escrita (ej. `"Calle 5 de Mayo #120"`), máx. 255 caracteres |
 | `latitud`     | número  | No | entre -90 y 90, hasta 8 decimales; se envía junto con `longitud` |
 | `longitud`    | número  | No | entre -180 y 180, hasta 8 decimales; se envía junto con `latitud` |
 | `evidencias`  | lista de textos | No | máx. 5 URLs válidas de hasta 255 caracteres (tabla `evidencias`) |
 
-El servidor asigna el **folio** (`CA-<año>-<consecutivo>`, ej. `CA-2026-000001`), el estado `pendiente`, las fechas y el usuario del token. También guarda la primera fila del historial (`null → pendiente`). Los textos se guardan sin espacios al inicio ni al final.
+El servidor asigna el **folio** (`CA-<año>-<consecutivo>`, ej. `CA-2026-000001`), el estado `pendiente`, la prioridad `media`, las fechas y el usuario del token.
+
+Ejemplo con el formato de la app del ciudadano:
+
+```json
+{ "descripcion": "El agua sale color café por las mañanas", "ubicacion": "Privada Olivos #8",
+  "tipo": "AGUATURBIA", "colonia": "Centro" }
+```
+
+Además de los campos de siempre, cada reporte en las respuestas trae: `coloniaId`, `colonia` (nombre), `ubicacion`, `prioridad`, `ciudadano` (= `usuario`), `tipo` (= `categoria`) y `fecha` (día de creación, `yyyy-MM-dd`). También guarda la primera fila del historial (`null → pendiente`). Los textos se guardan sin espacios al inicio ni al final.
 
 ### Cambio de estado: `PATCH /api/reportes/{id}/estado`
 
@@ -288,13 +380,26 @@ El servidor asigna el **folio** (`CA-<año>-<consecutivo>`, ej. `CA-2026-000001`
 Flujo permitido:
 
 ```
-pendiente ──► en_revision ──► resuelto
-    │              │
-    ├──► resuelto  └──► rechazado
-    └──► rechazado
+pendiente   ──► en_revision | en_proceso | resuelto | rechazado
+en_revision ──► en_proceso | resuelto | rechazado
+en_proceso  ──► resuelto | rechazado
 ```
 
 `resuelto` y `rechazado` son finales. Una transición no permitida (o al mismo estado) responde **409**. Cada cambio válido actualiza `reportes.estado` y `fecha_actualizacion` y agrega una fila a `historial_estados` con el estado anterior, el nuevo, la observación y el responsable.
+
+### Panel del administrador: `PATCH /api/reportes/{id}`
+
+```json
+{ "estado": "en_proceso", "prioridad": "alta" }
+```
+
+| Campo         | Obligatorio | Reglas |
+|---------------|-------------|--------|
+| `estado`      | No | nuevo estado; sigue el mismo flujo que `/estado` y se guarda en el historial |
+| `prioridad`   | No | `baja`, `media` o `alta` |
+| `observacion` | No | máx. 500 caracteres (obligatoria solo al pasar a `rechazado`) |
+
+Debe venir al menos `estado` o `prioridad` (si no: 400). Si el `estado` es igual al actual **no** da 409: solo cambia la prioridad. Así el panel puede mandar siempre los dos campos.
 
 ### Respuesta de `GET /api/reportes/{id}/historial`
 
@@ -329,18 +434,30 @@ pendiente ──► en_revision ──► resuelto
 
 | Campo                   | Tipo   | Obligatorio | Reglas |
 |-------------------------|--------|-------------|--------|
-| `titulo`                | texto  | Sí | 5 a 150 caracteres |
-| `mensaje`               | texto  | Sí | 10 a 1000 caracteres |
-| `zonaId`                | número | No | id de `GET /api/zonas`; sin `zonaId` el aviso es **general** (toda la ciudad) |
+| `titulo`                | texto  | Sí | 3 a 150 caracteres |
+| `mensaje`               | texto  | Sí | 5 a 1000 caracteres. También se acepta con el nombre **`detalle`** |
+| `zonaId`                | número | No | id de `GET /api/zonas`; sin zona ni colonia el aviso es **general** (toda la ciudad) |
+| `coloniaId`             | número | No | id de `GET /api/colonias`. Si viene la colonia, la zona es la de la colonia |
+| `colonia`               | texto  | No | nombre de la colonia; también con el nombre **`coloniaAfectada`** |
 | `tipo`                  | texto  | Sí | valor del catálogo de tipos de aviso |
+| `horario`               | texto  | No | horario escrito a mano (ej. `"Jue 20 nov · 08:00 – 14:00"`), máx. 100 caracteres |
 | `fechaInicio`           | fecha  | No | debe ser anterior a `fechaRestablecimiento` |
-| `fechaRestablecimiento` | fecha  | Sí | debe estar en el futuro |
+| `fechaRestablecimiento` | fecha  | Sí, si no viene `horario` | debe estar en el futuro. Sin fecha, el aviso está vigente hasta que se elimine |
+
+Ejemplo con el formato del panel del administrador:
+
+```json
+{ "titulo": "Corte programado", "detalle": "Sustitución de válvula en la red principal.",
+  "coloniaAfectada": "Centro", "tipo": "CORTE", "horario": "Jue 20 nov · 08:00 – 14:00" }
+```
+
+Además de los campos de siempre, cada aviso en las respuestas trae: `coloniaId`, `colonia` (nombre), `detalle` (= `mensaje`) y `coloniaAfectada` (la colonia; si no hay, la zona; si no hay, `"General"`).
 
 Las fechas usan el formato `yyyy-MM-ddTHH:mm:ss` (ej. `2026-11-20T08:00:00`), en hora del centro de México (`TZ=America/Mexico_City`).
 
 ### Campo `horario` en las respuestas de avisos
 
-Cada aviso incluye `horario`, un texto en español listo para mostrar en la app. Se calcula con `fechaInicio` y `fechaRestablecimiento` cada vez que se responde, así que no se guarda en la base de datos ni se envía al crear o editar un aviso.
+Cada aviso incluye `horario`, un texto en español listo para mostrar en la app. Si el administrador escribió el horario al publicar, se devuelve tal cual. Si no, se calcula con `fechaInicio` y `fechaRestablecimiento` cada vez que se responde:
 
 | `fechaInicio` | `fechaRestablecimiento` | `horario` |
 |---------------|-------------------------|-----------|
@@ -423,7 +540,7 @@ Todas las respuestas tienen la misma forma, para que Flutter las procese igual:
   "mensaje": "Los datos enviados no son válidos",
   "errores": {
     "categoria": "La categoría es obligatoria",
-    "descripcion": "La descripción debe tener entre 10 y 500 caracteres",
+    "descripcion": "La descripción debe tener entre 3 y 500 caracteres",
     "zonaId": "La zona es obligatoria",
     "latitud": "La latitud debe estar entre -90 y 90"
   }
@@ -553,8 +670,16 @@ Para los otros tokens usa `username=personal1` / `password=personal123` o `usern
 |---------|-----------|
 | `V1__esquema_base_de_datos.sql` | Script oficial del rol de base de datos **sin cambios**: tablas `usuarios`, `zonas`, `reportes`, `evidencias`, `historial_estados`, `asignaciones` y `avisos`, sus índices y el catálogo de zonas (Zona Norte, Zona Centro, Zona Sur). No incluye los datos de prueba con `credencial_hash` ni los registros que dependen de ellos. |
 | `V2__ajustes_api.sql` | Ajustes acordados: `usuarios.keycloak_id`; en `avisos`, las columnas `tipo`, `fecha_inicio`, `fecha_restablecimiento`, `creado_por_id` y `fecha_actualizacion`; restricciones CHECK de estados, categorías, tipos y coordenadas; la secuencia `folio_reportes_seq`; índices para los filtros. |
+| `V3__datos_pantallas_app.sql` | Lo que piden las pantallas de la app: tabla **`colonias`** (con las 5 colonias iniciales, cada una ligada a su zona); `usuarios.colonia_id`; en `reportes`, las columnas `colonia_id`, `ubicacion` y `prioridad` (`baja`/`media`/`alta`, por defecto `media`); estado `en_proceso`; categorías `agua_turbia` y `drenaje`; en `avisos`, las columnas `colonia_id` y `horario`, y `fecha_restablecimiento` pasa a ser opcional. |
 
-**No modifiques una migración que ya se ejecutó.** Para cambios nuevos crea `V3__descripcion.sql`, `V4__...` y avisa al rol de base de datos para que su script se mantenga igual al backend.
+**No modifiques una migración que ya se ejecutó.** Para cambios nuevos crea `V4__descripcion.sql`, `V5__...` y avisa al rol de base de datos para que su script se mantenga igual al backend.
+
+#### Una sola fuente de verdad del esquema
+
+- **El esquema oficial son las migraciones de Flyway** de esta carpeta. La API las aplica sola al arrancar (`spring.flyway.enabled: true`) y Hibernate solo **valida** que las tablas coincidan (`ddl-auto: validate`).
+- Cada cambio de esquema es una **migración nueva** (`V4__...`), que debe funcionar sobre una base que ya tiene las anteriores, sin pedir que se borren volúmenes. `MigracionesIT` lo comprueba.
+- `database/cuidagua_db.sql` (raíz del repositorio) **no lo usa la API** ni el Compose del backend. Si el equipo lo conserva para instalaciones sin Flyway, lo mantiene el rol de base de datos y debe equivaler a V1 + V2 + V3 (sin la tabla `flyway_schema_history`). Para evitar que se separen: primero se crea la migración en el backend y después se actualiza el script en el mismo Sprint, nunca al revés.
+- No se debe importar ese script sobre una base que ya administra Flyway.
 
 ### Usuarios y Keycloak
 
@@ -563,9 +688,15 @@ El inicio de sesión lo hace Keycloak. La tabla `usuarios` del diseño oficial s
 1. En cada petición autenticada que lo necesita (crear reporte, cambiar estado, publicar aviso), `UsuarioService` busca al usuario por `keycloak_id` (claim `sub` del token).
 2. Si no existe, lo crea con `nombre` (claim `name`), `correo` (claim `email`, en minúsculas) y `rol` (ADMIN → `administrador`, PERSONAL → `personal`, otro → `ciudadano`). En `credencial_hash` guarda el texto fijo **`KEYCLOAK`**, que solo indica que la autenticación es externa (la columna es `NOT NULL` en el diseño oficial).
 3. Si ya existe, actualiza nombre, correo y rol, porque Keycloak es la fuente de verdad.
-4. Si hay una fila con el mismo correo **sin** `keycloak_id` (por ejemplo, dada de alta desde un script), la vincula solo si Keycloak marca el correo como verificado (`email_verified`). Si el correo pertenece a otra cuenta, responde 409.
+4. Si hay una fila con el mismo correo pero otro `keycloak_id`, la **vuelve a vincular** a la cuenta del token solo si se cumplen las dos condiciones:
+   - Keycloak marca el correo como verificado (`email_verified`). Solo lo están los usuarios que da de alta el administrador o el JSON del realm; las cuentas creadas con `/registro` no.
+   - La fila no tiene `keycloak_id` (dada de alta desde un script) **o** su cuenta anterior **ya no existe** en Keycloak (la API lo consulta). Esto pasa cuando se recrea el contenedor de Keycloak.
 
-### Reiniciar la base de datos de desarrollo
+   En cualquier otro caso responde **409**: el correo pertenece a otra cuenta que sigue activa.
+
+### Reiniciar la base de datos de desarrollo (último recurso)
+
+> ⚠️ **Normalmente no hace falta.** Para actualizar usa [Actualizar Keycloak y la base sin borrar datos](#actualizar-keycloak-y-la-base-sin-borrar-datos). Esta sección solo aplica a una base creada con las migraciones **anteriores** al diseño oficial (antes del 20 de noviembre), que Flyway no puede actualizar. Respalda antes lo que quieras conservar.
 
 Las migraciones cambiaron por completo respecto a versiones anteriores del backend, así que una base que ya tenía las migraciones viejas **no arranca** (Flyway detecta que V1 y V2 son distintas). Hay que vaciarla. **Se pierden los datos de desarrollo.**
 
@@ -589,7 +720,28 @@ docker compose -f docker-compose.dev.yml up -d
 
 En Codespaces, lo equivalente es **Rebuild Container** desde la paleta de comandos, aunque el volumen puede conservarse. Si después de reconstruir sigue el error, usa la opción 1.
 
-**Keycloak (nuevo rol `PERSONAL` y usuario `personal1`):** Keycloak solo importa el realm cuando no existe. Como guarda sus datos dentro de su contenedor (sin volumen), **recrear** el contenedor (`down` + `up`, o *Rebuild Container*) vuelve a importar `realm-cuidagua.json`. Un simple reinicio (`restart`) no basta. También puedes crear el rol y el usuario a mano en la consola `http://localhost:8180` (`admin` / `admin`).
+### Actualizar Keycloak y la base **sin borrar datos**
+
+Para aplicar cambios del repositorio (migraciones nuevas, cambios en `realm-cuidagua.json`) **no hace falta** `docker compose down -v`. Desde la carpeta `backend`:
+
+```bash
+git pull                                       # trae migraciones y realm nuevos
+docker compose up -d --force-recreate keycloak # vuelve a importar el realm; PostgreSQL no se toca
+docker compose up --build                      # recompila la API; Flyway aplica solo las migraciones nuevas
+```
+
+`docker compose down` (sin `-v`) seguido de `docker compose up --build` también funciona: elimina los contenedores, pero conserva el volumen de PostgreSQL.
+
+| Qué | ¿Se conserva? |
+|-----|---------------|
+| PostgreSQL: usuarios, reportes, evidencias, historial, avisos (volumen `pgdata`) | ✅ Sí. Solo `docker compose down -v` lo borra |
+| Migraciones ya aplicadas | ✅ Sí. Flyway aplica únicamente las nuevas |
+| Keycloak: realm, roles, clientes y usuarios de prueba | 🔄 Se reinician con lo que dice `realm-cuidagua.json` (Keycloak guarda sus datos dentro del contenedor, sin volumen) |
+| Keycloak: cuentas creadas con `/api/auth/registro` y sesiones abiertas | ❌ Se pierden al recrear el contenedor de Keycloak (hay que volver a iniciar sesión) |
+
+- Los usuarios de prueba conservan su `id`, y si una base se creó cuando tenían otro, la API los **vuelve a vincular** a su fila de siempre (ver [Usuarios y Keycloak](#usuarios-y-keycloak)). Así conservan sus reportes y avisos y no aparece el error 409.
+- Las cuentas de `/registro` que se pierden **no** se vuelven a vincular solas, porque su correo no está verificado. Si alguien se vuelve a registrar con el mismo correo, recibe 409 y la cuenta nueva se elimina; su fila y sus reportes quedan en PostgreSQL. Para conservar esas cuentas en desarrollo, apaga y prende con `docker compose stop` / `docker compose start`, que **no** recrean los contenedores.
+- Un simple `docker compose restart` no vuelve a importar el realm.
 
 ---
 
@@ -664,7 +816,7 @@ curl http://localhost:8080/actuator/health     # {"status":"UP"}
 | Keycloak   | `http://localhost:8180` | Consola de administración: `admin` / `admin` |
 | PostgreSQL | `localhost:5432` | Base `cuidagua`, usuario `cuidagua`, contraseña `cuidagua` |
 
-Para apagar todo: `Ctrl+C` y luego `docker compose down`. Los datos de PostgreSQL se conservan; `docker compose down -v` los borra. Las tablas las crea Flyway al arrancar la API, y las tres zonas (Zona Norte, Zona Centro, Zona Sur) ya vienen cargadas.
+Para apagar todo: `Ctrl+C` y luego `docker compose down`. Los datos de PostgreSQL se conservan; `docker compose down -v` los borra (**no lo uses para actualizar**: ver [sección 7](#actualizar-keycloak-y-la-base-sin-borrar-datos)). Las tablas las crea Flyway al arrancar la API, y las tres zonas (Zona Norte, Zona Centro, Zona Sur) ya vienen cargadas.
 
 > No lo levantes al mismo tiempo que el Dev Container del backend ni que el `docker-compose.yml` de la raíz: usan los mismos puertos (5432, 8080 y 8180).
 
@@ -675,6 +827,8 @@ Para apagar todo: `Ctrl+C` y luego `docker compose down`. Los datos de PostgreSQ
 | `ciudadano1` | `ciudadano123` | `ciudadano`     | Crear reportes, ver los suyos |
 | `personal1`  | `personal123`  | `personal`      | Lo anterior + cambiar el estado de los reportes y ver el resumen |
 | `admin1`     | `admin123`     | `administrador` | Lo anterior + publicar, editar y eliminar avisos |
+| `maria@correo.mx` | `1234` | `ciudadano` | Usuario de demo de la app del ciudadano |
+| `admin@cuidagua.mx` | `admin123` | `administrador` | Usuario de demo del panel web |
 
 También se puede iniciar sesión con el correo (`ciudadano1@cuidagua.local`, etc.) en lugar del usuario.
 
@@ -696,9 +850,56 @@ También se puede iniciar sesión con el correo (`ciudadano1@cuidagua.local`, et
 
 > **Android y HTTP:** desde Android 9, las apps bloquean `http://` por defecto. Para desarrollo agrega `android:usesCleartextTraffic="true"` en la etiqueta `<application>` de `android/app/src/main/AndroidManifest.xml`.
 
-### Iniciar sesión: pedir el token a Keycloak
+### Iniciar sesión y crear cuenta desde la API (recomendado)
 
-La API **no tiene** un endpoint de login: la app pide el token directamente a Keycloak con el usuario y la contraseña, y después lo manda en cada petición protegida.
+La app ya no necesita hablar con Keycloak: usa `POST /api/auth/login`, `POST /api/auth/registro` y `POST /api/auth/refresh` (ver [sección 4](#autenticación-apiauth)). La respuesta trae el token **y** el rol, así que no hace falta llamar después a `/api/usuarios/me`.
+
+```dart
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+
+const apiUrl = 'http://10.0.2.2:8080/api'; // emulador; en la PC localhost, en el celular la IP de la PC
+
+/// Devuelve `datos` (accessToken, refreshToken, usuario{id, nombre, correo, rol})
+/// o lanza una excepción con el mensaje de la API (ej. "Correo o contraseña incorrectos").
+Future<Map<String, dynamic>> iniciarSesion(String correo, String contrasena) =>
+    _sesion('auth/login', {'correo': correo, 'contrasena': contrasena});
+
+Future<Map<String, dynamic>> crearCuenta(
+        String nombre, String apellidos, String correo, String contrasena) =>
+    _sesion('auth/registro', {
+      'nombre': nombre,
+      'apellidos': apellidos,
+      'correo': correo,
+      'contrasena': contrasena,
+    });
+
+Future<Map<String, dynamic>> renovarSesion(String refreshToken) =>
+    _sesion('auth/refresh', {'refreshToken': refreshToken});
+
+Future<Map<String, dynamic>> _sesion(String ruta, Map<String, String> datos) async {
+  final respuesta = await http.post(
+    Uri.parse('$apiUrl/$ruta'),
+    headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+    body: jsonEncode(datos),
+  );
+  final cuerpo = jsonDecode(respuesta.body) as Map<String, dynamic>;
+  if (cuerpo['exito'] != true) throw Exception(cuerpo['mensaje']);
+  return cuerpo['datos'] as Map<String, dynamic>;
+}
+```
+
+Flujo:
+
+1. Pantalla de login → `iniciarSesion(correo, contrasena)`. Guardar `accessToken`, `refreshToken` y `usuario`.
+2. Según `usuario['rol']` (`ciudadano`, `personal` o `administrador`), mostrar las pantallas de ciudadano o de administración. Ya no hace falta que la persona elija su rol.
+3. Pantalla "Crear cuenta" → `crearCuenta(...)`. Si responde bien, la sesión ya queda iniciada.
+4. En cada petición protegida, enviar `Authorization: Bearer <accessToken>`.
+5. El token dura **30 minutos**. Si una petición responde **401**, llamar a `renovarSesion(refreshToken)`; si eso también da 401, volver al login.
+
+### Otra opción: pedir el token directamente a Keycloak
+
+Sigue funcionando: la app pide el token a Keycloak con el usuario y la contraseña, y después lo manda en cada petición protegida.
 
 ```http
 POST {keycloak}/realms/cuidagua/protocol/openid-connect/token
@@ -762,7 +963,7 @@ Flujo recomendado:
 
 - Todas tienen la forma `{ "exito", "mensaje", "datos" }`. Las listas vienen en `datos`, no en la raíz: `jsonDecode(body)['datos'] as List`.
 - Una lista vacía responde **200** con `"datos": []`, no 404.
-- Los catálogos van en minúsculas con guion bajo (`en_revision`, `falta_suministro`, `baja_presion`). La tabla de valores está en la [sección 4](#4-endpoints).
-- Las zonas salen de `GET /api/zonas`. Usa su `id` como `zonaId` al crear reportes y avisos.
+- Los catálogos llegan en minúsculas con guion bajo (`en_revision`, `agua_turbia`, `baja_presion`). Al enviarlos se aceptan también en mayúsculas y sin guion bajo (`AGUATURBIA`, `EN_PROCESO`). La tabla de valores está en la [sección 4](#4-endpoints).
+- Las zonas salen de `GET /api/zonas` y las colonias de `GET /api/colonias`. Al crear reportes y avisos puedes mandar la colonia por nombre (`"colonia": "Centro"`).
 - Los avisos traen `horario` listo para mostrar (ej. `"Del 25 nov 08:00 al 25 nov 18:00"`).
 - Códigos que conviene manejar: 400 (datos inválidos, con `errores` por campo), 401 (falta el token o venció), 403 (sin permiso), 404 (no existe) y 409 (cambio de estado no permitido).

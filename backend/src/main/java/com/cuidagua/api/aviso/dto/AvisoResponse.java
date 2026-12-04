@@ -9,7 +9,11 @@ import java.time.LocalDateTime;
 
 /**
  * Datos de un aviso que devuelve la API. {@code zona} es null en los avisos generales.
- * {@code horario} es un texto legible calculado de fechaInicio y fechaRestablecimiento (ver {@link HorarioAviso}).
+ * {@code horario} es el horario escrito por el administrador o, si no lo escribió, un texto legible calculado
+ * de fechaInicio y fechaRestablecimiento (ver {@link HorarioAviso}).
+ * <p>
+ * Campos agregados para las pantallas de la app (V3): {@code coloniaId}, {@code colonia} (nombre),
+ * {@code detalle} (= mensaje) y {@code coloniaAfectada} (colonia, o la zona, o "General").
  */
 public record AvisoResponse(
         Integer id,
@@ -23,7 +27,11 @@ public record AvisoResponse(
         boolean vigente,
         String creadoPor,
         LocalDateTime fechaPublicacion,
-        LocalDateTime fechaActualizacion
+        LocalDateTime fechaActualizacion,
+        Integer coloniaId,
+        String colonia,
+        String detalle,
+        String coloniaAfectada
 ) {
 
     public static AvisoResponse desde(Aviso aviso) {
@@ -35,11 +43,18 @@ public record AvisoResponse(
                 aviso.getTipo(),
                 aviso.getFechaInicio(),
                 aviso.getFechaRestablecimiento(),
-                HorarioAviso.describir(aviso.getFechaInicio(), aviso.getFechaRestablecimiento(),
+                aviso.getHorario() != null && !aviso.getHorario().isBlank()
+                        ? aviso.getHorario()
+                        : HorarioAviso.describir(aviso.getFechaInicio(), aviso.getFechaRestablecimiento(),
                         LocalDate.now().getYear()),
                 aviso.estaVigente(LocalDateTime.now()),
                 aviso.getCreadoPor().getNombre(),
                 aviso.getFechaPublicacion(),
-                aviso.getFechaActualizacion());
+                aviso.getFechaActualizacion(),
+                aviso.getColonia() == null ? null : aviso.getColonia().getId(),
+                aviso.getColonia() == null ? null : aviso.getColonia().getNombre(),
+                aviso.getMensaje(),
+                aviso.getColonia() != null ? aviso.getColonia().getNombre()
+                        : aviso.getZona() != null ? aviso.getZona().getNombreZona() : "General");
     }
 }

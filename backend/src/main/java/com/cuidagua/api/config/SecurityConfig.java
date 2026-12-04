@@ -8,6 +8,8 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -40,8 +42,13 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/error").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
 
+                        // Autenticación: iniciar sesión, crear cuenta y renovar sesión (sin token)
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/registro",
+                                "/api/auth/refresh").permitAll()
+
                         // Zonas: catálogo público
                         .requestMatchers(HttpMethod.GET, "/api/zonas").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/colonias").permitAll()
 
                         // Usuarios: perfil del usuario del token
                         .requestMatchers(HttpMethod.GET, "/api/usuarios/me").authenticated()
@@ -53,6 +60,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/reportes", "/api/reportes/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/reportes").authenticated()
                         .requestMatchers(HttpMethod.PATCH, "/api/reportes/*/estado").hasAnyRole(ADMIN, PERSONAL)
+                        .requestMatchers(HttpMethod.PATCH, "/api/reportes/*").hasAnyRole(ADMIN, PERSONAL)
 
                         // Avisos: consulta pública, administración solo ADMIN
                         .requestMatchers(HttpMethod.GET, "/api/avisos", "/api/avisos/*").permitAll()
@@ -71,6 +79,18 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /**
+     * Las rutas de /api/auth/ ignoran el header Authorization: si la app manda ahí un token vencido,
+     * el login o el refresh deben funcionar igual (sin esto respondería 401 antes de llegar al controlador).
+     */
+    @Bean
+    public BearerTokenResolver bearerTokenResolver() {
+        DefaultBearerTokenResolver porDefecto = new DefaultBearerTokenResolver();
+        return request -> request.getRequestURI().startsWith(request.getContextPath() + "/api/auth/")
+                ? null
+                : porDefecto.resolve(request);
+    }
+
     /** Los roles salen de realm_access.roles y el nombre de usuario de preferred_username. */
     @Bean
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
@@ -86,7 +106,7 @@ public class SecurityConfig {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOriginPatterns(List.of("*"));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", config);
         return source;

@@ -26,6 +26,7 @@ import java.util.List;
 import static com.cuidagua.api.TokensPrueba.token;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -96,7 +97,7 @@ class AvisoControllerTest {
                 RolUsuario.ADMINISTRADOR);
         AvisoResponse respuesta = new AvisoResponse(1, "Corte programado", "Mensaje", new ZonaResponse(1, "Zona Norte"),
                 TipoAviso.CORTE, null, LocalDateTime.now().plusDays(2), "Hasta el 22 nov 08:00", true, "Nombre admin1",
-                LocalDateTime.now(), null);
+                LocalDateTime.now(), null, null, null, "Mensaje", "Zona Norte");
         when(avisoService.crear(any(), eq(admin))).thenReturn(respuesta);
 
         mockMvc.perform(postJson(AVISO_VALIDO).with(token("admin1", "ADMIN", "CIUDADANO")))
@@ -113,8 +114,8 @@ class AvisoControllerTest {
     void crearAvisoInvalidoDevuelve400ConErroresPorCampo() throws Exception {
         String invalido = """
                 {
-                  "titulo": "Hoy",
-                  "mensaje": "Corto",
+                  "titulo": "Ya",
+                  "mensaje": "Poco",
                   "zonaId": 0,
                   "fechaRestablecimiento": "2020-01-01T00:00:00"
                 }
@@ -179,5 +180,59 @@ class AvisoControllerTest {
 
     private MockHttpServletRequestBuilder postJson(String cuerpo) {
         return post("/api/avisos").contentType(MediaType.APPLICATION_JSON).content(cuerpo);
+    }
+
+    @Test
+    void crearAvisoConElFormatoDelPanelAceptaDetalleColoniaYHorario() throws Exception {
+        String formatoPanel = """
+                {
+                  "titulo": "Corte programado",
+                  "detalle": "Sustitución de válvula en la red principal.",
+                  "coloniaAfectada": "Centro",
+                  "tipo": "CORTE",
+                  "horario": "Jue 20 nov · 08:00 – 14:00"
+                }
+                """;
+        AvisoResponse respuesta = new AvisoResponse(3, "Corte programado", "Sustitución de válvula en la red principal.",
+                new ZonaResponse(2, "Zona Centro"), TipoAviso.CORTE, null, null, "Jue 20 nov · 08:00 – 14:00", true,
+                "Nombre admin1", LocalDateTime.now(), null, 1, "Centro",
+                "Sustitución de válvula en la red principal.", "Centro");
+        when(avisoService.crear(any(), any())).thenReturn(respuesta);
+
+        mockMvc.perform(postJson(formatoPanel).with(token("admin1", "ADMIN")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.datos.detalle").value("Sustitución de válvula en la red principal."))
+                .andExpect(jsonPath("$.datos.coloniaAfectada").value("Centro"))
+                .andExpect(jsonPath("$.datos.horario").value("Jue 20 nov · 08:00 – 14:00"));
+
+        verify(avisoService).crear(argThat(a -> a.tipo() == TipoAviso.CORTE
+                && "Sustitución de válvula en la red principal.".equals(a.mensaje())
+                && "Centro".equals(a.colonia()) && a.fechaRestablecimiento() == null
+                && "Jue 20 nov · 08:00 – 14:00".equals(a.horario())), any());
+    }
+
+    @Test
+    void tipoRestablecidoDelPanelSeAceptaComoRestablecimiento() throws Exception {
+        String formatoPanel = """
+                {"titulo": "Servicio restablecido", "detalle": "Se concluyó el mantenimiento del tanque.",
+                 "tipo": "RESTABLECIDO", "horario": "Desde ayer 19:30"}
+                """;
+        when(avisoService.crear(any(), any())).thenReturn(null);
+
+        mockMvc.perform(postJson(formatoPanel).with(token("admin1", "ADMIN")))
+                .andExpect(status().isCreated());
+
+        verify(avisoService).crear(argThat(a -> a.tipo() == TipoAviso.RESTABLECIMIENTO), any());
+    }
+
+    @Test
+    void avisoSinFechaNiHorarioDevuelve400() throws Exception {
+        String sinFecha = """
+                {"titulo": "Corte programado", "detalle": "Sustitución de válvula en la red.", "tipo": "corte"}
+                """;
+
+        mockMvc.perform(postJson(sinFecha).with(token("admin1", "ADMIN")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores.fechaRestablecimiento").exists());
     }
 }

@@ -38,10 +38,25 @@
       "attributes": {
         "pkce.code.challenge.method": "S256"
       }
+    },
+    {
+      "clientId": "cuidagua-api",
+      "name": "API CuidAgua (registro de ciudadanos)",
+      "description": "Cliente confidencial de la API. Su cuenta de servicio crea las cuentas de los ciudadanos. El secret es solo para desarrollo.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "cuidagua-api-secret-dev",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false
     }
   ],
   "users": [
     {
+      "id": "6f1c2a10-0000-4000-8000-000000000001",
       "username": "ciudadano1",
       "enabled": true,
       "email": "ciudadano1@cuidagua.local",
@@ -54,6 +69,7 @@
       "realmRoles": ["CIUDADANO"]
     },
     {
+      "id": "6f1c2a10-0000-4000-8000-000000000002",
       "username": "personal1",
       "enabled": true,
       "email": "personal1@cuidagua.local",
@@ -66,6 +82,7 @@
       "realmRoles": ["PERSONAL", "CIUDADANO"]
     },
     {
+      "id": "6f1c2a10-0000-4000-8000-000000000003",
       "username": "admin1",
       "enabled": true,
       "email": "admin1@cuidagua.local",
@@ -76,6 +93,36 @@
         { "type": "password", "value": "admin123", "temporary": false }
       ],
       "realmRoles": ["ADMIN", "CIUDADANO"]
+    },
+    {
+      "id": "6f1c2a10-0000-4000-8000-000000000004",
+      "username": "maria.gonzalez",
+      "email": "maria@correo.mx",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "María",
+      "lastName": "González",
+      "credentials": [{ "type": "password", "value": "1234", "temporary": false }],
+      "realmRoles": ["CIUDADANO"]
+    },
+    {
+      "id": "6f1c2a10-0000-4000-8000-000000000005",
+      "username": "laura.mendez",
+      "email": "admin@cuidagua.mx",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Laura",
+      "lastName": "Méndez",
+      "credentials": [{ "type": "password", "value": "admin123", "temporary": false }],
+      "realmRoles": ["ADMIN", "CIUDADANO"]
+    },
+    {
+      "username": "service-account-cuidagua-api",
+      "enabled": true,
+      "serviceAccountClientId": "cuidagua-api",
+      "clientRoles": {
+        "realm-management": ["manage-users", "view-users", "view-realm"]
+      }
     }
   ]
 }

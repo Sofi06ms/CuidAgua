@@ -2,16 +2,20 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/sesion_guardada.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  const DashboardScreen({super.key, this.api, this.recordarSesion = true});
+
+  final ApiService? api; // Para las pruebas
+  final bool recordarSesion;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  final ApiService _apiService = ApiService();
+  late final ApiService _apiService = widget.api ?? ApiService();
   late Future<List<Reporte>> _futureReportes;
   late Future<List<AvisoSuministro>> _futureAvisos;
 
@@ -21,7 +25,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String _categoria = 'fuga';
   int? _zonaId;
   List<Zona> _zonas = [];
-  String? _token;
+  bool _cargandoZonas = false;
+  bool _errorZonas = false;
+
+  final _correoController = TextEditingController();
+  final _contrasenaController = TextEditingController();
+  bool _entrando = false;
 
   final Color primaryColor = const Color(0xFF0077B6);
 
@@ -38,30 +47,54 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.initState();
     _cargarDatos();
     _cargarZonas();
-    _iniciarSesion();
+    if (widget.recordarSesion) _restaurarSesion();
   }
 
   @override
   void dispose() {
     _descripcionController.dispose();
+    _correoController.dispose();
+    _contrasenaController.dispose();
     _apiService.dispose();
     super.dispose();
   }
 
-  // Temporal, hasta que exista la pantalla de login
-  Future<void> _iniciarSesion() async {
-    const correo = String.fromEnvironment('DEMO_CORREO');
-    const contrasena = String.fromEnvironment('DEMO_CONTRASENA');
-    if (correo.isEmpty || contrasena.isEmpty) return;
+  Future<void> _restaurarSesion() async {
+    await SesionGuardada.restaurar(_apiService);
+    if (mounted && Sesion.activa) _cargarDatos();
+  }
 
-    try {
-      final datos = await _apiService.login(correo, contrasena);
-      if (!mounted) return;
-      setState(() => _token = datos['accessToken']);
-    } catch (e) {
-      if (!mounted) return;
-      _mostrarMensaje('Error de login: $e', Colors.red);
+  Future<void> _iniciarSesion() async {
+    final correo = _correoController.text.trim();
+    final contrasena = _contrasenaController.text;
+    if (correo.isEmpty || contrasena.isEmpty) {
+      _mostrarMensaje('Escribe tu correo y contraseña', Colors.orange);
+      return;
     }
+
+    setState(() => _entrando = true);
+    try {
+      await _apiService.login(correo, contrasena);
+      if (!mounted) return;
+      _contrasenaController.clear();
+      _cargarDatos();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      _mostrarMensaje(
+          e.codigo == 401 ? 'Correo o contraseña incorrectos' : e.mensaje,
+          Colors.red);
+    } catch (_) {
+      if (!mounted) return;
+      _mostrarMensaje('No hay conexión con el servidor', Colors.red);
+    } finally {
+      if (mounted) setState(() => _entrando = false);
+    }
+  }
+
+  void _cerrarSesion() {
+    _apiService.cerrarSesion();
+    _descripcionController.clear();
+    _cargarDatos();
   }
 
   void _cargarDatos() {
@@ -69,9 +102,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _futureReportes = _apiService.consultarReportes();
       _futureAvisos = _apiService.obtenerAvisosSuministro();
     });
+    // Si la sesión venció al consultar, se vuelve a mostrar el inicio.
+    _futureReportes.then((_) {}, onError: (_) {}).then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   Future<void> _cargarZonas() async {
+    setState(() {
+      _cargandoZonas = true;
+      _errorZonas = false;
+    });
     try {
       final zonas = await _apiService.obtenerZonas();
       if (!mounted) return;
@@ -79,13 +120,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _zonas = zonas;
         _zonaId = zonas.isNotEmpty ? zonas.first.id : null;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _zonas = [];
         _zonaId = null;
+        _errorZonas = true;
       });
-      _mostrarMensaje('Error al cargar zonas: $e', Colors.red);
+    } finally {
+      if (mounted) setState(() => _cargandoZonas = false);
     }
   }
 
@@ -108,28 +151,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _mostrarMensaje('⚠️ Elige una zona', Colors.orange);
       return;
     }
-    if (_token == null) {
-      _mostrarMensaje('⚠️ No has iniciado sesión', Colors.orange);
-      return;
-    }
-
     setState(() => _enviando = true);
-    final exito = await _apiService.enviarReporte(
-      _descripcionController.text.trim(),
-      _categoria,
-      _zonaId!,
-      _token!,
-    );
-    if (!mounted) return;
-    setState(() => _enviando = false);
-
-    if (exito) {
+    try {
+      await _apiService.crearReporte(
+        _descripcionController.text.trim(),
+        _categoria,
+        _zonaId!,
+      );
+      if (!mounted) return;
       _mostrarMensaje('✅ Reporte enviado con éxito', Colors.green);
       _descripcionController.clear();
       _cargarDatos();
-    } else {
-      _mostrarMensaje('❌ Error al enviar. Intenta de nuevo.', Colors.red,
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.codigo == 401) {
+        _apiService.cerrarSesion();
+        _mostrarMensaje(
+            'Tu sesión venció. Inicia sesión de nuevo.', Colors.orange);
+      } else if (e.codigo == 403) {
+        _mostrarMensaje('Tu cuenta no tiene permiso', Colors.red);
+      } else {
+        _mostrarMensaje('❌ ${e.mensaje}', Colors.red, segundos: 8);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      _mostrarMensaje('❌ No hay conexión con el servidor', Colors.red,
           segundos: 8);
+    } finally {
+      if (mounted) setState(() => _enviando = false);
     }
   }
 
@@ -143,6 +192,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
         centerTitle: true,
+        actions: [
+          if (Sesion.activa)
+            IconButton(
+              key: const Key('salir'),
+              tooltip: 'Cerrar sesión',
+              icon: const Icon(Icons.logout),
+              onPressed: _cerrarSesion,
+            ),
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: () async {
@@ -158,9 +216,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildSectionTitle(
-                      'Enviar Reporte Ciudadano', Icons.edit_document),
-                  _buildFormulario(),
+                  if (Sesion.activa) ...[
+                    _buildSectionTitle(
+                        'Enviar Reporte Ciudadano', Icons.edit_document),
+                    _buildFormulario(),
+                  ] else ...[
+                    _buildSectionTitle('Iniciar sesión', Icons.lock),
+                    _buildLogin(),
+                  ],
                   const SizedBox(height: 30),
                   _buildSectionTitle('Avisos de Suministro', Icons.campaign),
                   _buildAvisos(),
@@ -182,6 +245,48 @@ class _DashboardScreenState extends State<DashboardScreen> {
       labelText: etiqueta,
       prefixIcon: Icon(icono),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+    );
+  }
+
+  Widget _buildLogin() {
+    return Card(
+      elevation: 3,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            TextField(
+              key: const Key('correo'),
+              controller: _correoController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: _decoracion('Correo', Icons.mail),
+            ),
+            const SizedBox(height: 15),
+            TextField(
+              key: const Key('contrasena'),
+              controller: _contrasenaController,
+              obscureText: true,
+              onSubmitted: (_) => _iniciarSesion(),
+              decoration: _decoracion('Contraseña', Icons.password),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: _entrando
+                  ? const Center(child: CircularProgressIndicator())
+                  : FilledButton(
+                      key: const Key('entrar'),
+                      onPressed: _iniciarSesion,
+                      style: FilledButton.styleFrom(
+                          backgroundColor: primaryColor),
+                      child: const Text('Entrar'),
+                    ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -210,6 +315,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 15),
             DropdownButtonFormField<int>(
+              key: ValueKey('zonas-${_zonas.length}'),
               initialValue: _zonaId,
               decoration: _decoracion('Zona', Icons.location_on),
               items: _zonas
@@ -218,6 +324,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   .toList(),
               onChanged: (v) => setState(() => _zonaId = v),
             ),
+            if (_cargandoZonas) const LinearProgressIndicator(),
+            if (_errorZonas)
+              TextButton.icon(
+                key: const Key('reintentar'),
+                onPressed: _cargarZonas,
+                icon: const Icon(Icons.refresh),
+                label: const Text('No se cargaron las zonas. Reintentar'),
+              ),
             const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
@@ -225,7 +339,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: _enviando
                   ? const Center(child: CircularProgressIndicator())
                   : ElevatedButton.icon(
-                      onPressed: _enviarReporte,
+                      key: const Key('enviar'),
+                      onPressed: _zonaId == null ? null : _enviarReporte,
                       icon: const Icon(Icons.send),
                       label: const Text('Enviar Reporte',
                           style: TextStyle(fontSize: 16)),

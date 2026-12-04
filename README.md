@@ -80,7 +80,7 @@ El proyecto utiliza una arquitectura cliente-servidor y un repositorio centraliz
 
 
 
-- **Base de datos:** PostgreSQL 17.
+- **Base de datos:** PostgreSQL 16 en el sistema integrado (`backend/docker-compose.yml`). El `docker-compose.yml` de la raíz usa PostgreSQL 17 para trabajar solo con la base de datos.
 
 - **Contenedores:** Docker.
 
@@ -201,6 +201,8 @@ Para conocer los procedimientos detallados de creación, publicación e integrac
 
 
 ## Configuración del entorno local
+
+> Esta sección levanta únicamente la base de datos. Para ejecutar la API con la app, ver [Ejecución del sistema completo](#ejecución-del-sistema-completo-api--flutter).
 
 
 
@@ -370,38 +372,50 @@ Las credenciales se obtienen del archivo `.env` de cada integrante.
 
 ## Ejecución del sistema completo (API + Flutter)
 
-### 1. Backend (rama `feature/api-pantallas-app`)
-
-El login (`/api/auth/login`) todavía no está en `develop`.
+### 1. Backend (rama `develop`)
 
 ```bash
-git checkout feature/api-pantallas-app
+git checkout develop
+git pull
 cd backend
-docker-compose up -d --build
+docker compose up -d --build
 ```
 
-Si el puerto 5432 está ocupado, ejecutar `docker compose down` en la carpeta raíz.
+Levanta la API (`http://localhost:8080`), Keycloak (`http://localhost:8180`) y PostgreSQL 16. No se puede usar al mismo tiempo que el `docker-compose.yml` de la raíz, porque comparten el puerto 5432.
 
-### 2. App Flutter (rama `feature/integraciones-asincronas_flutter`)
+### 2. App Flutter
 
-En la carpeta de la app:
+Desde la raíz del repositorio, en la rama que contiene la app:
 
 ```bash
-git checkout feature/integraciones-asincronas_flutter
 flutter pub get
-flutter run -d chrome --dart-define=DEMO_CORREO=<correo> --dart-define=DEMO_CONTRASENA=<contraseña>
+flutter run -d chrome
 ```
 
-Sin las dos variables, la app muestra los datos pero no permite enviar reportes.
+La app pide correo y contraseña. Las cuentas de prueba locales están en `backend/README.md`. Sin iniciar sesión se pueden consultar avisos y reportes, pero no enviar.
 
-### Contrato de la API usada por Flutter
+### 3. Pruebas
 
-- API: `http://localhost:8080/api`
-- `POST /api/auth/login`: `{ "correo": "...", "contrasena": "..." }`
-- `POST /api/reportes` (token Bearer): `descripcion`, `categoria`, `zonaId`; opcionales `latitud` y `longitud`.
-- Categorías: `fuga`, `tuberia_danada`, `falta_suministro`, `baja_presion`, `otro`.
-- `GET /api/reportes`, `/api/avisos` y `/api/zonas` devuelven `{ "exito", "mensaje", "datos": [...] }`.
+```bash
+flutter analyze
+flutter test
+```
 
+### Servicios de `ApiService`
+
+| Función | Petición |
+|---|---|
+| Sesión | `POST /api/auth/login`, `/registro`, `/refresh` |
+| Reportes | `GET /api/reportes`, `GET /api/reportes/mios`, `POST /api/reportes`, `PATCH /api/reportes/{id}/estado` |
+| Avisos | `GET /api/avisos`, `POST /api/avisos`, `DELETE /api/avisos/{id}` |
+| Zonas | `GET /api/zonas` |
+
+Las respuestas usan el formato `{ "exito", "mensaje", "datos" }`. La sesión se renueva cuando vence el token. El `refreshToken` se guarda con `flutter_secure_storage` para recuperarla al volver a abrir la app, mientras no haya vencido.
+
+### Pendiente
+
+- Pantalla de registro: `ApiService.registrar` ya existe, pero el formulario corresponde al PR #16.
+- Pantallas del panel y de la app del ciudadano (PR #16).
 
 ## Documentación adicional
 

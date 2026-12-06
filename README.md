@@ -80,7 +80,7 @@ El proyecto utiliza una arquitectura cliente-servidor y un repositorio centraliz
 
 
 
-- **Base de datos:** PostgreSQL 17.
+- **Base de datos:** PostgreSQL 16 en el sistema integrado (`backend/docker-compose.yml`). El `docker-compose.yml` de la raíz usa PostgreSQL 17 para trabajar solo con la base de datos.
 
 - **Contenedores:** Docker.
 
@@ -201,6 +201,8 @@ Para conocer los procedimientos detallados de creación, publicación e integrac
 
 
 ## Configuración del entorno local
+
+> Esta sección levanta únicamente la base de datos. Para ejecutar la API con la app, ver [Ejecución del sistema completo](#ejecución-del-sistema-completo-api--flutter).
 
 
 
@@ -368,7 +370,52 @@ Los parámetros iniciales de PostgreSQL son:
 
 Las credenciales se obtienen del archivo `.env` de cada integrante.
 
+## Ejecución del sistema completo (API + Flutter)
 
+### 1. Backend (rama `develop`)
+
+```bash
+git checkout develop
+git pull
+cd backend
+docker compose up -d --build
+```
+
+Levanta la API (`http://localhost:8080`), Keycloak (`http://localhost:8180`) y PostgreSQL 16. No se puede usar al mismo tiempo que el `docker-compose.yml` de la raíz, porque comparten el puerto 5432.
+
+### 2. App Flutter
+
+Desde la raíz del repositorio, en la rama que contiene la app:
+
+```bash
+flutter pub get
+flutter run -d chrome
+```
+
+La app pide correo y contraseña. Las cuentas de prueba locales están en `backend/README.md`. Sin iniciar sesión se pueden consultar avisos y reportes, pero no enviar.
+
+### 3. Pruebas
+
+```bash
+flutter analyze
+flutter test
+```
+
+### Servicios de `ApiService`
+
+| Función | Petición |
+|---|---|
+| Sesión | `POST /api/auth/login`, `/registro`, `/refresh` |
+| Reportes | `GET /api/reportes`, `GET /api/reportes/mios`, `POST /api/reportes`, `PATCH /api/reportes/{id}/estado` |
+| Avisos | `GET /api/avisos`, `POST /api/avisos`, `DELETE /api/avisos/{id}` |
+| Zonas | `GET /api/zonas` |
+
+Las respuestas usan el formato `{ "exito", "mensaje", "datos" }`. La sesión se renueva cuando vence el token. El `refreshToken` se guarda con `flutter_secure_storage` para recuperarla al volver a abrir la app, mientras no haya vencido.
+
+### Pendiente
+
+- Pantalla de registro: `ApiService.registrar` ya existe, pero el formulario corresponde al PR #16.
+- Pantallas del panel y de la app del ciudadano (PR #16).
 
 ## Documentación adicional
 

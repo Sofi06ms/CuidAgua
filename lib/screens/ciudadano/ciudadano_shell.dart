@@ -13,14 +13,17 @@ import '../login_screen.dart';
 class CiudadanoShell extends StatefulWidget {
   final Usuario usuario;
 
-  const CiudadanoShell({super.key, required this.usuario});
+  /// Servicio compartido (pruebas). Si es null, la pantalla crea el suyo.
+  final ApiService? api;
+
+  const CiudadanoShell({super.key, required this.usuario, this.api});
 
   @override
   State<CiudadanoShell> createState() => _CiudadanoShellState();
 }
 
 class _CiudadanoShellState extends State<CiudadanoShell> {
-  final _api = ApiService();
+  late final ApiService _api = widget.api ?? ApiService();
 
   int _tab = 0;
   bool _cargando = true;
@@ -30,8 +33,8 @@ class _CiudadanoShellState extends State<CiudadanoShell> {
 
   Usuario get _usuario => widget.usuario;
 
-  List<Reporte> get _misReportes =>
-      _reportes.where((r) => r.ciudadano == _usuario.nombre).toList();
+  /// La API ya devuelve solo los reportes del usuario (GET /reportes/mios).
+  List<Reporte> get _misReportes => _reportes;
 
   List<AvisoSuministro> get _avisosMiColonia =>
       _avisos.where((a) => a.coloniaAfectada == _usuario.colonia).toList();
@@ -44,7 +47,7 @@ class _CiudadanoShellState extends State<CiudadanoShell> {
 
   @override
   void dispose() {
-    _api.dispose();
+    if (widget.api == null) _api.dispose();
     super.dispose();
   }
 
@@ -55,7 +58,7 @@ class _CiudadanoShellState extends State<CiudadanoShell> {
     });
     try {
       final res = await Future.wait([
-        _api.consultarReportes(),
+        _api.consultarMisReportes(),
         _api.obtenerAvisosSuministro(),
       ]);
       if (!mounted) return;
@@ -101,9 +104,14 @@ class _CiudadanoShellState extends State<CiudadanoShell> {
   }
 
   void _cerrarSesion() {
+    _api.cerrarSesion();
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
-        builder: (_) => const LoginScreen(rol: RolUsuario.ciudadano),
+        builder: (_) => LoginScreen(
+          rol: RolUsuario.ciudadano,
+          api: widget.api,
+          recordarSesion: false,
+        ),
       ),
       (_) => false,
     );
@@ -343,7 +351,7 @@ class _InicioCiudadano extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final activos = misReportes
-        .where((r) => r.estado != EstadoReporte.resuelto)
+        .where((r) => !r.estado.esFinal)
         .toList();
     final nombre = usuario.nombre.split(' ').first;
 
@@ -842,7 +850,7 @@ class _MisReportesState extends State<_MisReportes> {
   @override
   Widget build(BuildContext context) {
     final r = widget.reportes;
-    final activos = r.where((x) => x.estado != EstadoReporte.resuelto).toList();
+    final activos = r.where((x) => !x.estado.esFinal).toList();
     final resueltos = r
         .where((x) => x.estado == EstadoReporte.resuelto)
         .toList();

@@ -1,11 +1,14 @@
 package com.cuidagua.api.usuario.entity;
 
+import com.cuidagua.api.colonia.entity.Colonia;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import lombok.Getter;
@@ -55,6 +58,11 @@ public class Usuario {
     /** Claim "sub" del token de Keycloak (columna agregada en V2). */
     @Column(name = "keycloak_id", unique = true, length = 64)
     private String keycloakId;
+
+    /** Colonia que eligió al crear su cuenta (V3). Opcional. */
+    @ManyToOne
+    @JoinColumn(name = "colonia_id")
+    private Colonia colonia;
 
     @PrePersist
     void alCrear() {

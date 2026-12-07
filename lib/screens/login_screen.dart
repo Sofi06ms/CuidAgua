@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/sesion_guardada.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ilustraciones.dart';
 import 'admin/admin_shell.dart';
@@ -14,7 +15,18 @@ import 'registro_screen.dart';
 class LoginScreen extends StatefulWidget {
   final RolUsuario rol;
 
-  const LoginScreen({super.key, this.rol = RolUsuario.ciudadano});
+  /// Servicio compartido (pruebas). Si es null, la pantalla crea el suyo.
+  final ApiService? api;
+
+  /// Si es true, intenta recuperar la sesión guardada en el dispositivo.
+  final bool recordarSesion;
+
+  const LoginScreen({
+    super.key,
+    this.rol = RolUsuario.ciudadano,
+    this.api,
+    this.recordarSesion = true,
+  });
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -22,52 +34,67 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  late final _correoController = TextEditingController(
-    text: _esAdmin ? 'admin@cuidagua.mx' : 'maria@correo.mx',
-  );
-  late final _contrasenaController = TextEditingController(
-    text: _esAdmin ? 'admin123' : '1234',
-  );
-  final _apiService = ApiService();
+  final _correoController = TextEditingController();
+  final _contrasenaController = TextEditingController();
+  late final ApiService _apiService = widget.api ?? ApiService();
 
   bool _ocultarContrasena = true;
-  bool _cargando = false;
+  late bool _cargando = widget.recordarSesion;
 
   bool get _esAdmin => widget.rol == RolUsuario.administrador;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.recordarSesion) _restaurarSesion();
+  }
 
   @override
   void dispose() {
     _correoController.dispose();
     _contrasenaController.dispose();
-    _apiService.dispose();
+    if (widget.api == null) _apiService.dispose();
     super.dispose();
+  }
+
+  /// Si quedó una sesión guardada (refreshToken), entra sin pedir datos.
+  Future<void> _restaurarSesion() async {
+    await SesionGuardada.restaurar(_apiService);
+    if (!mounted) return;
+    setState(() => _cargando = false);
+    final usuario = _apiService.usuarioActual;
+    if (usuario != null && usuario.accedePanel == _esAdmin) {
+      _abrirApp(usuario);
+    }
   }
 
   Future<void> _entrar() async {
     if (!_formKey.currentState!.validate() || _cargando) return;
     setState(() => _cargando = true);
 
-    final usuario = await _apiService.iniciarSesion(
-      _correoController.text.trim(),
-      _contrasenaController.text,
-      widget.rol,
-    );
-
-    if (!mounted) return;
-    setState(() => _cargando = false);
-
-    if (usuario == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Correo o contraseña incorrectos')),
+    try {
+      final usuario = await _apiService.iniciarSesion(
+        _correoController.text.trim(),
+        _contrasenaController.text,
+        widget.rol,
       );
-      return;
+      if (!mounted) return;
+      _abrirApp(usuario);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _cargando = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.mensaje)));
     }
+  }
 
+  void _abrirApp(Usuario usuario) {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => usuario.esAdmin
-            ? AdminShell(usuario: usuario)
-            : CiudadanoShell(usuario: usuario),
+        builder: (_) => usuario.accedePanel
+            ? AdminShell(usuario: usuario, api: widget.api)
+            : CiudadanoShell(usuario: usuario, api: widget.api),
       ),
     );
   }
@@ -226,7 +253,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             validator: (v) =>
-                (v == null || v.length < 4) ? 'Mínimo 4 caracteres' : null,
+                (v == null || v.isEmpty) ? 'Escribe tu contraseña' : null,
           ),
           const SizedBox(height: 22),
           FilledButton(
@@ -267,7 +294,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ? null
                       : () => Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => const RegistroScreen(),
+                            builder: (_) => RegistroScreen(api: widget.api),
                           ),
                         ),
                   child: const Text(
@@ -278,33 +305,6 @@ class _LoginScreenState extends State<LoginScreen> {
               ],
             ),
           ],
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: scheme.secondaryContainer.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 18,
-                  color: scheme.onSecondaryContainer,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _esAdmin ? 'Demo: admin@cuidagua.mx / admin123' : 'Demo: cualquier correo y contraseña de 4+ caracteres',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: scheme.onSecondaryContainer,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

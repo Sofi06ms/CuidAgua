@@ -31,17 +31,28 @@ class AdminAvisos extends StatelessWidget {
       builder: (_) => const _NuevoAvisoDialog(),
     );
     if (aviso == null) return;
-    final ok = await api.crearAviso(aviso);
+    try {
+      await api.crearAviso(
+        titulo: aviso.titulo,
+        mensaje: aviso.detalle,
+        tipo: aviso.tipo.valorApi,
+        horario: aviso.horario,
+        colonia: aviso.coloniaAfectada,
+      );
+    } on ApiException catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('No se pudo publicar el aviso: ${e.mensaje}')),
+      );
+      return;
+    }
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          ok
-              ? 'Aviso publicado para la colonia ${aviso.coloniaAfectada}'
-              : 'No se pudo publicar el aviso',
+          'Aviso publicado para la colonia ${aviso.coloniaAfectada}',
         ),
       ),
     );
-    if (ok) await onCambio();
+    await onCambio();
   }
 
   Future<void> _eliminar(BuildContext context, AvisoSuministro a) async {
@@ -72,13 +83,16 @@ class AdminAvisos extends StatelessWidget {
       ),
     );
     if (confirmar != true) return;
-    final ok = await api.eliminarAviso(a.id);
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(ok ? 'Aviso eliminado' : 'No se pudo eliminar el aviso'),
-      ),
-    );
-    if (ok) await onCambio();
+    try {
+      await api.eliminarAviso(a.id);
+    } on ApiException catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('No se pudo eliminar el aviso: ${e.mensaje}')),
+      );
+      return;
+    }
+    messenger.showSnackBar(const SnackBar(content: Text('Aviso eliminado')));
+    await onCambio();
   }
 
   @override
@@ -191,6 +205,9 @@ class _NuevoAvisoDialogState extends State<_NuevoAvisoDialog> {
   Widget build(BuildContext context) {
     String? requerido(String? v) =>
         (v == null || v.trim().isEmpty) ? 'Campo obligatorio' : null;
+    // Mismos mínimos que valida la API (AvisoRequest).
+    String? minimo(String? v, int n) =>
+        v!.trim().length < n ? 'Escribe al menos $n caracteres' : null;
 
     return AlertDialog(
       title: const Text('Nuevo aviso'),
@@ -237,7 +254,7 @@ class _NuevoAvisoDialogState extends State<_NuevoAvisoDialog> {
                 TextFormField(
                   controller: _titulo,
                   decoration: const InputDecoration(labelText: 'Título'),
-                  validator: requerido,
+                  validator: (v) => requerido(v) ?? minimo(v, 3),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -248,7 +265,7 @@ class _NuevoAvisoDialogState extends State<_NuevoAvisoDialog> {
                     labelText: 'Detalle',
                     hintText: 'Ej. Sustitución de válvula en la red principal',
                   ),
-                  validator: requerido,
+                  validator: (v) => requerido(v) ?? minimo(v, 5),
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(

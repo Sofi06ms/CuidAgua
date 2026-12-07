@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'models/models.dart';
 import 'screens/login_screen.dart';
+import 'services/api_service.dart';
 import 'theme/app_theme.dart';
 
 /// App móvil del ciudadano (Android / iOS).
@@ -16,7 +17,13 @@ void main() {
 }
 
 class CuidAguaCiudadanoApp extends StatelessWidget {
-  const CuidAguaCiudadanoApp({super.key});
+  /// Servicio compartido (pruebas). Si es null, cada pantalla crea el suyo.
+  final ApiService? api;
+
+  /// Recuperar la sesión guardada al abrir la app.
+  final bool recordarSesion;
+
+  const CuidAguaCiudadanoApp({super.key, this.api, this.recordarSesion = true});
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +32,11 @@ class CuidAguaCiudadanoApp extends StatelessWidget {
       title: 'CuidAgua',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      home: const LoginScreen(rol: RolUsuario.ciudadano),
+      home: LoginScreen(
+        rol: RolUsuario.ciudadano,
+        api: api,
+        recordarSesion: recordarSesion,
+      ),
     );
   }
 }

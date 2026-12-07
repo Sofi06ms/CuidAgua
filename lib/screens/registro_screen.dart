@@ -7,7 +7,10 @@ import 'ciudadano/ciudadano_shell.dart';
 
 /// Crear cuenta de ciudadano (app móvil). Al terminar, entra directo a la app.
 class RegistroScreen extends StatefulWidget {
-  const RegistroScreen({super.key});
+  /// Servicio compartido (pruebas). Si es null, la pantalla crea el suyo.
+  final ApiService? api;
+
+  const RegistroScreen({super.key, this.api});
 
   @override
   State<RegistroScreen> createState() => _RegistroScreenState();
@@ -19,7 +22,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
   final _correoController = TextEditingController();
   final _contrasenaController = TextEditingController();
   final _confirmarController = TextEditingController();
-  final _apiService = ApiService();
+  late final ApiService _apiService = widget.api ?? ApiService();
 
   String _colonia = coloniasDisponibles.first;
   bool _ocultarContrasena = true;
@@ -31,7 +34,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
     _correoController.dispose();
     _contrasenaController.dispose();
     _confirmarController.dispose();
-    _apiService.dispose();
+    if (widget.api == null) _apiService.dispose();
     super.dispose();
   }
 
@@ -52,10 +55,12 @@ class _RegistroScreenState extends State<RegistroScreen> {
         SnackBar(content: Text('¡Bienvenido(a), ${usuario.nombre}!')),
       );
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => CiudadanoShell(usuario: usuario)),
+        MaterialPageRoute(
+          builder: (_) => CiudadanoShell(usuario: usuario, api: widget.api),
+        ),
         (_) => false,
       );
-    } on RegistroException catch (e) {
+    } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _cargando = false);
       ScaffoldMessenger.of(

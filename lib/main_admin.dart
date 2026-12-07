@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'models/models.dart';
 import 'screens/login_screen.dart';
+import 'services/api_service.dart';
 import 'theme/app_theme.dart';
 
 /// Panel web del administrador.
@@ -13,7 +14,13 @@ void main() {
 }
 
 class CuidAguaAdminApp extends StatelessWidget {
-  const CuidAguaAdminApp({super.key});
+  /// Servicio compartido (pruebas). Si es null, cada pantalla crea el suyo.
+  final ApiService? api;
+
+  /// Recuperar la sesión guardada al abrir la app.
+  final bool recordarSesion;
+
+  const CuidAguaAdminApp({super.key, this.api, this.recordarSesion = true});
 
   @override
   Widget build(BuildContext context) {
@@ -22,7 +29,11 @@ class CuidAguaAdminApp extends StatelessWidget {
       title: 'CuidAgua · Panel administrativo',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      home: const LoginScreen(rol: RolUsuario.administrador),
+      home: LoginScreen(
+        rol: RolUsuario.administrador,
+        api: api,
+        recordarSesion: recordarSesion,
+      ),
     );
   }
 }

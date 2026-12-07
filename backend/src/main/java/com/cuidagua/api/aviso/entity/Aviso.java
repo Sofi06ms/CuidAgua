@@ -1,6 +1,7 @@
 package com.cuidagua.api.aviso.entity;
 
 import com.cuidagua.api.aviso.converter.TipoAvisoConverter;
+import com.cuidagua.api.colonia.entity.Colonia;
 import com.cuidagua.api.usuario.entity.Usuario;
 import com.cuidagua.api.zona.entity.Zona;
 import jakarta.persistence.Column;
@@ -56,8 +57,18 @@ public class Aviso {
     @Column(name = "fecha_inicio")
     private LocalDateTime fechaInicio;
 
-    @Column(name = "fecha_restablecimiento", nullable = false)
+    /** Desde V3 es opcional: sin fecha, el aviso está vigente hasta que se elimine. */
+    @Column(name = "fecha_restablecimiento")
     private LocalDateTime fechaRestablecimiento;
+
+    /** Colonia afectada (V3). Si viene, la zona es la de la colonia. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "colonia_id")
+    private Colonia colonia;
+
+    /** Horario escrito por el administrador, ej. "Jue 20 nov · 08:00 – 14:00" (V3). */
+    @Column(length = 100)
+    private String horario;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "creado_por_id", nullable = false, updatable = false)
@@ -73,8 +84,11 @@ public class Aviso {
         }
     }
 
-    /** Un aviso está vigente mientras no llegue su fecha de restablecimiento. */
+    /**
+     * Un aviso está vigente mientras no llegue su fecha de restablecimiento.
+     * Sin fecha (solo horario en texto) está vigente hasta que se elimine.
+     */
     public boolean estaVigente(LocalDateTime ahora) {
-        return fechaRestablecimiento.isAfter(ahora);
+        return fechaRestablecimiento == null || fechaRestablecimiento.isAfter(ahora);
     }
 }

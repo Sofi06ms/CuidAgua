@@ -59,22 +59,29 @@ class _AdminReportesState extends State<AdminReportes> {
     Prioridad? prioridad,
   }) async {
     final messenger = ScaffoldMessenger.of(context);
-    final ok = await widget.api.actualizarReporte(
-      r.id,
-      estado: estado,
-      prioridad: prioridad,
-    );
+    try {
+      await widget.api.actualizarReporte(
+        r.id,
+        // Solo se manda lo que cambió.
+        estado: estado == r.estado ? null : estado,
+        prioridad: prioridad == r.prioridad ? null : prioridad,
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'No se pudo actualizar el reporte #${r.id}: ${e.mensaje}',
+          ),
+        ),
+      );
+      return;
+    }
     if (!mounted) return;
     messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          ok
-              ? 'Reporte #${r.id} actualizado'
-              : 'No se pudo actualizar el reporte #${r.id}',
-        ),
-      ),
+      SnackBar(content: Text('Reporte #${r.id} actualizado')),
     );
-    if (ok) await widget.onCambio();
+    await widget.onCambio();
   }
 
   Future<void> _abrirDetalle(Reporte r) async {
@@ -418,7 +425,9 @@ class _FilaTabla extends StatelessWidget {
                   for (final e in EstadoReporte.values)
                     PopupMenuItem(
                       value: e,
-                      enabled: e != reporte.estado,
+                      enabled:
+                          e != reporte.estado &&
+                          e.seleccionableDesde(reporte.estado),
                       child: Row(
                         children: [
                           Icon(e.icono, size: 18, color: e.color),
@@ -603,12 +612,13 @@ class _DetalleReporteDialogState extends State<_DetalleReporteDialog> {
                 runSpacing: 8,
                 children: [
                   for (final e in EstadoReporte.values)
-                    ChoiceChip(
-                      avatar: Icon(e.icono, size: 16, color: e.color),
-                      label: Text(e.etiqueta),
-                      selected: _estado == e,
-                      onSelected: (_) => setState(() => _estado = e),
-                    ),
+                    if (e.seleccionableDesde(widget.reporte.estado))
+                      ChoiceChip(
+                        avatar: Icon(e.icono, size: 16, color: e.color),
+                        label: Text(e.etiqueta),
+                        selected: _estado == e,
+                        onSelected: (_) => setState(() => _estado = e),
+                      ),
                 ],
               ),
               const SizedBox(height: 16),

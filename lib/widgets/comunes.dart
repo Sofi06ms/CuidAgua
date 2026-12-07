@@ -1033,7 +1033,7 @@ class AvisoCard extends StatelessWidget {
 
 // ═══════════════════════════════ SEGUIMIENTO ═══════════════════════════════
 
-/// Seguimiento visual del avance de un reporte (4 etapas).
+/// Seguimiento visual del avance de un reporte (4 etapas, o 2 si se rechazó).
 class SeguimientoReporte extends StatelessWidget {
   final EstadoReporte estado;
 
@@ -1042,8 +1042,16 @@ class SeguimientoReporte extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final actual = estado.index;
-    const etapas = EstadoReporte.values;
+    // Un reporte rechazado termina sin pasar por las demás etapas.
+    final etapas = estado == EstadoReporte.rechazado
+        ? const [EstadoReporte.pendiente, EstadoReporte.rechazado]
+        : const [
+            EstadoReporte.pendiente,
+            EstadoReporte.enRevision,
+            EstadoReporte.enProceso,
+            EstadoReporte.resuelto,
+          ];
+    final actual = etapas.indexOf(estado);
     final activo = AppTheme.azul;
     final inactivo = context.esOscuro
         ? const Color(0xFF1E3358)

@@ -78,27 +78,19 @@ class _NuevoReporteSheetState extends State<NuevoReporteSheet> {
     final texto = _descripcionController.text.trim();
 
     try {
-      final exito = await widget.apiService.enviarReporte(
-        texto.isEmpty ? _tipo!.etiqueta : texto,
-        _ubicacionController.text.trim(),
+      await widget.apiService.reportar(
+        descripcion: texto.isEmpty ? _tipo!.etiqueta : texto,
         tipo: _tipo ?? TipoProblema.otro,
         colonia: _colonia,
-        ciudadano: widget.usuario.nombre,
+        ubicacion: _ubicacionController.text,
       );
       if (!mounted) return;
-
-      if (exito) {
-        Navigator.of(context).pop(true);
-      } else {
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text('No pudimos enviar tu reporte. Intenta de nuevo.'),
-          ),
-        );
-      }
-    } catch (e) {
+      Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
       if (!mounted) return;
-      messenger.showSnackBar(SnackBar(content: Text('Error inesperado: $e')));
+      messenger.showSnackBar(
+        SnackBar(content: Text('No pudimos enviar tu reporte: ${e.mensaje}')),
+      );
     } finally {
       if (mounted) setState(() => _enviando = false);
     }

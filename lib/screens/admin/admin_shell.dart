@@ -15,14 +15,17 @@ import 'admin_reportes.dart';
 class AdminShell extends StatefulWidget {
   final Usuario usuario;
 
-  const AdminShell({super.key, required this.usuario});
+  /// Servicio compartido (pruebas). Si es null, la pantalla crea el suyo.
+  final ApiService? api;
+
+  const AdminShell({super.key, required this.usuario, this.api});
 
   @override
   State<AdminShell> createState() => _AdminShellState();
 }
 
 class _AdminShellState extends State<AdminShell> {
-  final _api = ApiService();
+  late final ApiService _api = widget.api ?? ApiService();
 
   int _seccion = 0;
   bool _cargando = true;
@@ -38,7 +41,7 @@ class _AdminShellState extends State<AdminShell> {
 
   @override
   void dispose() {
-    _api.dispose();
+    if (widget.api == null) _api.dispose();
     super.dispose();
   }
 
@@ -65,9 +68,14 @@ class _AdminShellState extends State<AdminShell> {
   }
 
   void _cerrarSesion() {
+    _api.cerrarSesion();
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
-        builder: (_) => const LoginScreen(rol: RolUsuario.administrador),
+        builder: (_) => LoginScreen(
+          rol: RolUsuario.administrador,
+          api: widget.api,
+          recordarSesion: false,
+        ),
       ),
       (_) => false,
     );

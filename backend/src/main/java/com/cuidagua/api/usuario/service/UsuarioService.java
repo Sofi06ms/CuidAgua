@@ -1,6 +1,7 @@
 package com.cuidagua.api.usuario.service;
 
 import com.cuidagua.api.auth.keycloak.KeycloakClient;
+import com.cuidagua.api.colonia.entity.Colonia;
 import com.cuidagua.api.common.exception.ConflictoException;
 import com.cuidagua.api.usuario.dto.UsuarioToken;
 import com.cuidagua.api.usuario.entity.Usuario;
@@ -65,6 +66,13 @@ public class UsuarioService {
         usuario.setNombre(token.nombre());
         usuario.setCorreo(token.correo());
         usuario.setRol(token.rol());
+        return usuarioRepository.save(usuario);
+    }
+
+    /** Guarda la colonia del usuario (la elige al crear su cuenta). */
+    @Transactional
+    public Usuario asignarColonia(Usuario usuario, Colonia colonia) {
+        usuario.setColonia(colonia);
         return usuarioRepository.save(usuario);
     }
 }

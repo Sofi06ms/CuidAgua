@@ -10,7 +10,7 @@ API REST que recibe y procesa las solicitudes de la app Flutter de CuidAgua: **r
 | Autenticación  | Keycloak 26 (tokens JWT, OAuth2 Resource Server) |
 | Entorno de desarrollo | GitHub Codespaces / Dev Containers    |
 
-El esquema de base de datos es el **diseño oficial del equipo** (rol de base de datos, `database/cuidagua_db.sql` de la rama `feature/base-de-datos_postgresql`). El backend se adapta a ese diseño. Ver la [sección 7](#7-base-de-datos).
+El esquema que utiliza la API se crea y evoluciona mediante las migraciones **Flyway** ubicadas en `src/main/resources/db/migration/`. El archivo `database/cuidagua_db.sql` de la raíz pertenece a una configuración heredada e independiente; no debe ejecutarse sobre la base administrada por Flyway. Ver la [sección 7](#7-base-de-datos).
 
 ---
 
@@ -72,8 +72,9 @@ backend/
     │   └── resources/
     │       ├── application.yml                # Configuración (lee variables de entorno)
     │       └── db/migration/
-    │           ├── V1__esquema_base_de_datos.sql  # Esquema oficial del equipo (sin cambios)
-    │           └── V2__ajustes_api.sql            # Ajustes acordados para la API
+    │           ├── V1__esquema_base_de_datos.sql  # Esquema inicial
+    │           ├── V2__ajustes_api.sql            # Ajustes para la API
+    │           └── V3__datos_pantallas_app.sql    # Colonias y campos requeridos por Flutter
     └── test/
         ├── java/com/cuidagua/api/
         │   ├── TokensPrueba.java              # Tokens de Keycloak simulados
@@ -142,14 +143,14 @@ En la terminal del Codespace (ya estás en la carpeta `backend`):
 mvn spring-boot:run
 ```
 
-Al arrancar, Flyway aplica las migraciones V1 y V2 si faltan, y Hibernate verifica (`ddl-auto: validate`) que las entidades coinciden con las tablas. Comprueba que la API funciona:
+Al arrancar, Flyway aplica, en orden, las migraciones versionadas disponibles que aún no estén registradas en la base (actualmente V1, V2 y V3). Hibernate verifica (`ddl-auto: validate`) que las entidades coinciden con las tablas. Comprueba que la API funciona:
 
 ```bash
 curl http://localhost:8080/actuator/health
 # {"status":"UP"}
 ```
 
-> Si vienes de una versión anterior del backend y la API no arranca con un error de Flyway (*checksum mismatch* o *Validate failed*), reinicia la base de desarrollo como se explica en la [sección 7](#reiniciar-la-base-de-datos-de-desarrollo).
+> Si vienes de una versión anterior del backend y la API no arranca con un error de Flyway (*checksum mismatch* o *Validate failed*), reinicia la base de desarrollo como se explica en la [sección 7](#recuperacion-ante-errores-de-flyway).
 
 **Documentación interactiva (Swagger):** abre `http://localhost:8080/swagger-ui.html`. Para las rutas protegidas, pulsa **Authorize** y pega el `access_token` de Keycloak (ver sección 6). El JSON de OpenAPI está en `http://localhost:8080/v3/api-docs`.
 
@@ -683,10 +684,10 @@ Para los otros tokens usa `username=personal1` / `password=personal123` o `usern
 
 ### Usuarios y Keycloak
 
-El inicio de sesión lo hace Keycloak. La tabla `usuarios` del diseño oficial se usa como **registro local** de cada persona, sin contraseñas:
+El inicio de sesión lo realiza Keycloak. La tabla `usuarios` creada por Flyway se utiliza como **registro local** de cada persona; la autenticación se delega en Keycloak:
 
 1. En cada petición autenticada que lo necesita (crear reporte, cambiar estado, publicar aviso), `UsuarioService` busca al usuario por `keycloak_id` (claim `sub` del token).
-2. Si no existe, lo crea con `nombre` (claim `name`), `correo` (claim `email`, en minúsculas) y `rol` (ADMIN → `administrador`, PERSONAL → `personal`, otro → `ciudadano`). En `credencial_hash` guarda el texto fijo **`KEYCLOAK`**, que solo indica que la autenticación es externa (la columna es `NOT NULL` en el diseño oficial).
+2. Si no existe, lo crea con `nombre` (claim `name`), `correo` (claim `email`, en minúsculas) y `rol` (ADMIN → `administrador`, PERSONAL → `personal`, otro → `ciudadano`). En `credencial_hash` guarda el texto fijo **`KEYCLOAK`**, que solo indica que la autenticación es externa (la columna heredada es `NOT NULL` en el esquema inicial).
 3. Si ya existe, actualiza nombre, correo y rol, porque Keycloak es la fuente de verdad.
 4. Si hay una fila con el mismo correo pero otro `keycloak_id`, la **vuelve a vincular** a la cuenta del token solo si se cumplen las dos condiciones:
    - Keycloak marca el correo como verificado (`email_verified`). Solo lo están los usuarios que da de alta el administrador o el JSON del realm; las cuentas creadas con `/registro` no.
@@ -694,31 +695,16 @@ El inicio de sesión lo hace Keycloak. La tabla `usuarios` del diseño oficial s
 
    En cualquier otro caso responde **409**: el correo pertenece a otra cuenta que sigue activa.
 
-### Reiniciar la base de datos de desarrollo (último recurso)
+### Recuperación ante errores de Flyway
 
-> ⚠️ **Normalmente no hace falta.** Para actualizar usa [Actualizar Keycloak y la base sin borrar datos](#actualizar-keycloak-y-la-base-sin-borrar-datos). Esta sección solo aplica a una base creada con las migraciones **anteriores** al diseño oficial (antes del 20 de noviembre), que Flyway no puede actualizar. Respalda antes lo que quieras conservar.
+Si aparece checksum mismatch, Validate failed o un error al iniciar:
 
-Las migraciones cambiaron por completo respecto a versiones anteriores del backend, así que una base que ya tenía las migraciones viejas **no arranca** (Flyway detecta que V1 y V2 son distintas). Hay que vaciarla. **Se pierden los datos de desarrollo.**
-
-**Opción 1: borrar el esquema desde la terminal del Codespace** (no requiere Docker):
-
-```bash
-# Detén la API si está corriendo (Ctrl+C) y ejecuta:
-PGPASSWORD=cuidagua psql -h localhost -U cuidagua -d cuidagua \
-  -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
-mvn spring-boot:run   # Flyway vuelve a crear todo con V1 y V2
-```
-
-Si `psql` no está instalado en el contenedor `app`, usa el del contenedor de la base: en VS Code abre la pestaña **Docker** (o una terminal en la máquina anfitriona) y ejecuta `docker exec -it <contenedor-db> psql -U cuidagua -d cuidagua -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"`.
-
-**Opción 2: recrear los contenedores con un volumen nuevo** (desde la máquina anfitriona o fuera del Codespace, en la carpeta `backend`):
-
-```bash
-docker compose -f docker-compose.dev.yml down -v   # -v borra el volumen cuidagua_dev_pgdata
-docker compose -f docker-compose.dev.yml up -d
-```
-
-En Codespaces, lo equivalente es **Rebuild Container** desde la paleta de comandos, aunque el volumen puede conservarse. Si después de reconstruir sigue el error, usa la opción 1.
+1. Detén la API y revisa el mensaje completo de Flyway para identificar la migración afectada.
+2. Comprueba qué migraciones aparecen en flyway_schema_history y si la base contiene datos que deban conservarse.
+3. No edites una migración aplicada ni ejecutes DROP SCHEMA o docker compose down -v como primer intento.
+4. Respalda la base antes de cualquier operación correctiva.
+5. En una base compartida o con datos que deban conservarse, corrige el problema mediante una migración nueva o un procedimiento de recuperación revisado.
+6. Solo en una base local desechable, cuya pérdida de datos haya sido confirmada, se puede recrear el esquema o el volumen mediante un procedimiento explícito.
 
 ### Actualizar Keycloak y la base **sin borrar datos**
 
@@ -748,9 +734,9 @@ docker compose up --build                      # recompila la API; Flyway aplica
 ## 8. Notas para el equipo
 
 - **Issuer del token:** la API acepta los issuers de `KEYCLOAK_ISSUERS` (ver [sección 9](#9-validación-del-token-desde-emulador-o-celular)). Si la app se conecta por la URL pública de un Codespace, agrega esa URL a la lista.
-- **docker-compose.yml de la raíz:** sigue usando `postgres:17` y `cuidagua_db`, y en `develop` monta `database/cuidagua_db.sql` para crear las tablas. El backend (`docker-compose.yml` y `docker-compose.dev.yml` de esta carpeta) usa PostgreSQL 16 con la base `cuidagua` y **las tablas las crea solo Flyway**. Si la API apunta a una base ya creada con el script, Flyway falla porque el esquema no está vacío. Conviene unificarlos cuando se cierren las decisiones pendientes de `docs/DECISIONES_TECNICAS.md`.
+- **docker-compose.yml de la raíz:** sigue usando `postgres:17` y `cuidagua_db`, y en `develop` monta `database/cuidagua_db.sql` para crear las tablas. El backend (`docker-compose.yml` y `docker-compose.dev.yml` de esta carpeta) usa PostgreSQL 16 con la base `cuidagua` y **las tablas las crea solo Flyway**. Si la API apunta a una base ya creada con el script, Flyway falla porque el esquema no está vacío. Son entornos independientes y no deben iniciarse simultáneamente con sus puertos predeterminados. Consulta `docs/DECISIONES_TECNICAS.md` para el estado de la decisión de estandarización.
 - **Cambios para la app Flutter (respecto a la versión anterior de la API):**
-  - Los ids son enteros (`SERIAL`) y los valores de catálogo van en minúsculas (`pendiente`, `fuga`, `corte`…). El estado `EN_PROCESO` pasa a ser `en_revision`.
+  - Los ids son enteros (`SERIAL`) y los valores de catálogo van en minúsculas (`pendiente`, `fuga`, `corte`…). El estado `en_proceso` está disponible desde V3; `en_revision` se mantiene como estado distinto.
   - Reportes: `tipo` → `categoria` (`TUBERIA_ROTA` → `tuberia_danada`, `SIN_AGUA` → `falta_suministro`); `zona` (texto) → `zonaId` (y en la respuesta, `zona: {id, nombre}`); se eliminan `direccion` y `colonia`; `fotoUrl` → `evidencias` (lista); nuevo campo `folio`. `comentario` → `observacion` en el cambio de estado; `comentarioEstado` y `actualizadoPor` se sustituyen por `GET /api/reportes/{id}/historial`. En el resumen, `porTipo` → `porCategoria`.
   - Avisos: `zona` → `zonaId` (opcional); se elimina `colonia`; `fechaCreacion` → `fechaPublicacion`; el título admite hasta 150 caracteres.
 - **Tabla `asignaciones`:** está mapeada (`Asignacion`) pero todavía no tiene endpoints.
@@ -816,7 +802,7 @@ curl http://localhost:8080/actuator/health     # {"status":"UP"}
 | Keycloak   | `http://localhost:8180` | Consola de administración: `admin` / `admin` |
 | PostgreSQL | `localhost:5432` | Base `cuidagua`, usuario `cuidagua`, contraseña `cuidagua` |
 
-Para apagar todo: `Ctrl+C` y luego `docker compose down`. Los datos de PostgreSQL se conservan; `docker compose down -v` los borra (**no lo uses para actualizar**: ver [sección 7](#actualizar-keycloak-y-la-base-sin-borrar-datos)). Las tablas las crea Flyway al arrancar la API, y las tres zonas (Zona Norte, Zona Centro, Zona Sur) ya vienen cargadas.
+Para apagar todo: `Ctrl+C` y luego `docker compose down`. Los datos de PostgreSQL se conservan; `docker compose down -v` los borra (**no lo uses para actualizar**: ver [sección 7](#actualizar-keycloak-y-la-base-sin-borrar-datos)). Las tablas las crea Flyway al arrancar la API; la migración V3 también incorpora el catálogo inicial de colonias.
 
 > No lo levantes al mismo tiempo que el Dev Container del backend ni que el `docker-compose.yml` de la raíz: usan los mismos puertos (5432, 8080 y 8180).
 

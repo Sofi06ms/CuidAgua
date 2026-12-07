@@ -1,7 +1,8 @@
 # Decisiones técnicas del proyecto CuidAgua
 
-**Última revisión documental:** 30 de noviembre de 2026.  
-**Estado:** contiene tecnologías identificadas en el repositorio y decisiones que aún requieren validación del equipo.
+**Última revisión documental:** 7 de diciembre de 2026.  
+**Base de revisión:** rama develop después de integrar los PR #17, #21, #20 y #16.  
+**Estado:** configuración observada; las validaciones prácticas pendientes se identifican expresamente.
 
 ## 1. Información general
 
@@ -14,14 +15,14 @@
 
 ## 2. Arquitectura y tecnologías observadas
 
-### 2.1 Aplicación móvil
+### 2.1 Aplicaciones Flutter
 
 - **Framework y lenguaje:** Flutter y Dart.
-- **Estructura observada en el código:** directorios `models`, `screens` y `services` dentro de `lib/`.
-- **Comunicación prevista:** consumo de la API REST del backend.
-- **Programación asíncrona:** Dart `Future`, `async` y `await`.
+- **Puntos de entrada:** `lib/main.dart` para la aplicación ciudadana y `lib/main_admin.dart` para el panel administrativo.
+- **Organización observada:** pantallas separadas, modelos, servicios y widgets.
+- **Comunicación:** consumo de la API REST mediante `ApiService`.
 
-La documentación anterior mencionaba Clean Architecture, pero la estructura actualmente observada en el repositorio no permite afirmar que esa arquitectura esté implementada. Si el equipo mantiene esa decisión, deberá documentarse y reflejarse en el código.
+La estructura observada no permite afirmar que Clean Architecture esté implementada de forma completa; por ello, se documenta la organización real del código y no una arquitectura idealizada.
 
 ### 2.2 Backend
 
@@ -36,7 +37,7 @@ La aplicación backend contiene controladores y capas de servicio/repositorio. L
 
 ### 2.3 Panel administrativo
 
-El panel administrativo aparece como una funcionalidad prevista en la documentación general. En la revisión documental realizada no se identificó una aplicación web administrativa independiente. Su alcance, tecnología y estado deben confirmarse antes de describirlo como funcionalidad implementada.
+El panel administrativo está implementado como una interfaz Flutter separada, con punto de entrada `lib/main_admin.dart`. No es un backend ni un frontend desarrollado con otra tecnología. Su ejecución web y sus operaciones dependen de la API y de los permisos de los roles administrativos.
 
 ## 3. Tecnologías identificadas
 
@@ -45,7 +46,7 @@ El panel administrativo aparece como una funcionalidad prevista en la documentac
 | Aplicación móvil | Flutter / Dart |
 | Backend | Java 21 / Spring Boot 3.5.6 |
 | API | REST |
-| Base de datos | PostgreSQL; existen configuraciones 16 y 17 |
+| Base de datos integrada | PostgreSQL 16; Compose heredado de raíz usa PostgreSQL 17 |
 | Migraciones del backend | Flyway |
 | Identidad | Keycloak 26 en Compose del backend |
 | Contenedores | Docker |
@@ -54,12 +55,7 @@ El panel administrativo aparece como una funcionalidad prevista en la documentac
 
 ## 4. Decisiones funcionales documentadas
 
-La documentación del proyecto contempla:
-
-- Reporte ciudadano de incidencias relacionadas con el suministro de agua.
-- Consulta de avisos y horarios de suministro por zona.
-- Identificación y relación de zonas para organizar la información.
-- Administración manual de horarios de suministro, según la decisión documentada previamente.
+El repositorio integrado contempla inicio de sesión y registro de ciudadanos, consulta y envío de reportes, consulta de reportes propios, operaciones administrativas protegidas por rol, consulta y administración de avisos y consulta de zonas y colonias. La integración de código y las pruebas automatizadas no equivalen por sí solas a una validación manual completa en todos los dispositivos y escenarios.
 
 Las decisiones funcionales que continúan pendientes de acuerdo deben mantenerse registradas en las incidencias de GitHub correspondientes y no asumirse como definitivas.
 
@@ -88,7 +84,7 @@ Actualmente existen dos archivos Compose con propósitos y configuraciones difer
 - Volumen de PostgreSQL: `pgdata`.
 - Migraciones administradas por Flyway desde `backend/src/main/resources/db/migration/`.
 
-### 5.3 Diferencias que requieren resolución
+### 5.3 Diferencias entre entornos
 
 Los dos entornos no deben considerarse equivalentes:
 
@@ -98,18 +94,34 @@ Los dos entornos no deben considerarse equivalentes:
 - El Compose de la raíz inicializa mediante un archivo SQL; el backend utiliza Flyway.
 - Ambos intentan publicar PostgreSQL en el puerto anfitrión `5432`, por lo que no deben ejecutarse simultáneamente con los valores predeterminados.
 
-El equipo debe acordar cuál será el entorno estándar de desarrollo y cómo se administrarán las migraciones. Hasta entonces, no se debe cambiar unilateralmente ninguna configuración ni eliminar volúmenes.
+El punto de entrada recomendado para ejecutar conjuntamente API, PostgreSQL y Keycloak es `backend/docker-compose.yml`. Esta es una recomendación operativa basada en la configuración presente en el repositorio; no constituye aprobación colectiva ni acredita una validación manual completa. No se elimina ni modifica el Compose raíz ni su SQL asociado.
 
-Para instrucciones de ejecución y precauciones operativas, consultar `docs/GUIA_OPERATIVA_DEVOPS.md`.
+El Compose raíz utiliza PostgreSQL 17, `cuidagua_db`, `cuidagua_user`, el volumen `postgres_data` y `database/cuidagua_db.sql`. Los Compose del backend utilizan PostgreSQL 16, la base `cuidagua`, el volumen propio del entorno y Flyway. Ambos publican el puerto 5432 y no deben levantarse simultáneamente con sus valores predeterminados.
 
-## 6. Configuración y protección de secretos
+El Compose `backend/docker-compose.dev.yml` es la alternativa para Codespaces / Dev Containers. No debe ejecutarse a la vez que el Compose integrado u otros entornos que compartan puertos o recursos.
+
+Para instrucciones de ejecución y precauciones operativas, consultar `backend/README.md`.
+
+## 6. Base de datos y migraciones
+
+Flyway es la fuente de verdad del esquema utilizado por la API. En develop están integradas las siguientes migraciones:
+
+| Migración | Alcance |
+|---|---|
+| V1__esquema_base_de_datos.sql | Esquema inicial de usuarios, zonas, reportes, evidencias, historial, asignaciones y avisos |
+| V2__ajustes_api.sql | Vinculación con Keycloak, ajustes de avisos, restricciones, folios e índices |
+| V3__datos_pantallas_app.sql | Catálogo de colonias, relación con usuarios/reportes/avisos, ubicación y prioridad de reportes, estados y categorías adicionales, horario de avisos |
+
+La V3 del PR #17 ya está integrada en develop y no debe describirse como pendiente. Los cambios futuros deben agregarse mediante una nueva migración incremental; no se deben editar migraciones aplicadas en bases compartidas. Hibernate valida el esquema y no lo crea automáticamente. El SQL heredado de database/cuidagua_db.sql no debe importarse en una base administrada por Flyway.
+
+## 7. Configuración y protección de secretos
 
 - Las configuraciones locales se suministran mediante variables de entorno.
 - Los archivos `.env` no deben versionarse ni compartirse.
 - Los archivos `.env.example` sirven como plantillas y no deben contener credenciales reales.
 - Las contraseñas y tokens deben mantenerse fuera de commits, issues y capturas públicas.
 
-## 7. Organización del repositorio
+## 8. Organización del repositorio
 
 Entre los directorios y archivos relevantes se encuentran:
 
@@ -123,7 +135,7 @@ Entre los directorios y archivos relevantes se encuentran:
 
 La estructura debe actualizarse cuando se incorporen o reorganicen componentes.
 
-## 8. Flujo de trabajo Git
+## 9. Flujo de trabajo Git
 
 El repositorio documenta un flujo basado en Git Flow:
 
@@ -132,22 +144,21 @@ El repositorio documenta un flujo basado en Git Flow:
 - `feature/*`, `fix/*` y `docs/*`: cambios de funcionalidad, correcciones y documentación.
 - `release/*` y `hotfix/*`: preparación de versiones y correcciones urgentes.
 
-Las contribuciones se proponen mediante Pull Requests conforme a `CONTRIBUTING.md`. Al 30 de noviembre de 2026, GitHub tiene activos los rulesets `Proteccion-main` y `Proteccion-develop`: ambos exigen Pull Request y al menos una aprobación, y bloquean la eliminación y los force pushes en sus respectivas ramas.
+Las contribuciones se proponen mediante Pull Requests conforme a `CONTRIBUTING.md`. Las reglas de protección deben consultarse directamente en GitHub, ya que pueden cambiar.
 
-## 9. Decisiones y validaciones pendientes
+## 10. Validaciones pendientes
 
 Se requiere acuerdo y/o evidencia del equipo para:
 
-1. Definir el Compose y la versión de PostgreSQL que serán el estándar de desarrollo.
-2. Acordar una estrategia única de inicialización y migración de esquema.
-3. Confirmar la conexión efectiva de la API con la base de datos del entorno elegido.
-4. Ejecutar y registrar pruebas de salud, persistencia y reinicio de servicios.
-5. Validar la integración móvil–API, incluyendo autenticación y formato de respuestas.
-6. Confirmar el alcance y estado del panel administrativo.
-7. Confirmar la arquitectura móvil que realmente se adoptará.
-8. Definir la estrategia de despliegue, cuando el alcance del proyecto la requiera.
+1. Registrar el arranque de PostgreSQL, Keycloak y API con `backend/docker-compose.yml`.
+2. Comprobar la aplicación de las migraciones V1, V2 y V3 sobre una base vacía.
+3. Verificar la conexión API–PostgreSQL y `/actuator/health`.
+4. Comprobar persistencia después de detener y reiniciar los contenedores sin borrar el volumen.
+5. Registrar pruebas de login, registro, reportes, avisos y permisos con backend real.
+6. Ejecutar y registrar `flutter analyze`, `flutter test` y `mvn verify` en las condiciones indicadas por sus README.
+7. Revisar las instrucciones de Codespaces y ejecución local.
 
-**Criterio de documentación:** una tecnología presente en archivos de configuración se registra como configuración observada; una funcionalidad solo se considera verificada cuando existen pruebas o evidencia de ejecución. Los acuerdos pendientes no se presentan como decisiones aprobadas.
+**Criterio de documentación:** una tecnología presente en archivos de configuración se registra como configuración observada; una prueba automatizada se identifica como tal; una validación manual solo se considera realizada cuando existe evidencia de su ejecución. Las recomendaciones provisionales no se presentan como acuerdos colectivos.
 
 ---
 

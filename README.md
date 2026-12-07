@@ -24,7 +24,7 @@ Además, busca mejorar la comunicación entre los ciudadanos y las autoridades m
 
 - **Identificación de zonas:** combina mecanismos de identificación para determinar la ubicación de los reportes y la zona de suministro.
 
-- **Panel administrativo web:** permite gestionar la información de reportes e incidencias.
+- **Panel administrativo web:** interfaz Flutter para administrar y dar seguimiento a reportes e incidencias.
 
 - **Gestión de incidencias:** facilita el seguimiento de los problemas reportados por los ciudadanos.
 
@@ -46,7 +46,7 @@ El proyecto utiliza una arquitectura cliente-servidor y un repositorio centraliz
 
 - **Lenguaje:** Dart.
 
-- **Arquitectura:** Clean Architecture, organizada en las capas de Dominio, Datos y Presentación.
+- **Organización observada:** pantallas, modelos, servicios y widgets; no se afirma una implementación completa de Clean Architecture.
 
 - **Programación asíncrona:** Future, async y await para el consumo de servicios y API REST.
 
@@ -56,11 +56,11 @@ El proyecto utiliza una arquitectura cliente-servidor y un repositorio centraliz
 
 
 
-- **Lenguaje:** Java.
+- **Lenguaje:** Java 21.
 
-- **Framework:** Spring Boot.
+- **Framework:** Spring Boot 3.5.6 (Maven).
 
-- **Arquitectura:** arquitectura por capas y patrón Repository.
+- **Persistencia:** Spring Data JPA e Hibernate.
 
 - **Comunicación:** API REST.
 
@@ -110,37 +110,24 @@ El proyecto utiliza una arquitectura cliente-servidor y un repositorio centraliz
 
 
 
-La estructura inicial del repositorio es la siguiente:
-
-
+La estructura actual separa las aplicaciones Flutter, el backend y los recursos de datos y documentación:
 
 ```text
-
 CuidAgua/
-
-├── .gitignore
-
-├── .env.example
-
+├── android/, ios/, web/, windows/, linux/, macos/
+├── lib/                         # Aplicaciones Flutter de ciudadano y administración
+├── test/                        # Pruebas Flutter
+├── backend/                     # API Spring Boot, Docker, Keycloak y migraciones Flyway
+├── database/                    # SQL heredado y recursos de base de datos
+├── docs/                        # Documentación técnica y operativa
+├── .devcontainer/               # Configuración de desarrollo
+├── docker-compose.yml           # Compose heredado de PostgreSQL 17
+├── pubspec.yaml
 ├── CONTRIBUTING.md
-
-├── README.md
-
-├── docker-compose.yml
-
-├── database/
-
-├── docs/
-
-│   └── DECISIONES_TECNICAS.md
-
-└── scripts/
-
+└── README.md
 ```
 
-
-
-Conforme avance el desarrollo, se incorporarán los directorios correspondientes al frontend móvil, backend y panel administrativo.
+La app ciudadana y el panel administrativo tienen puntos de entrada Flutter separados: lib/main.dart y lib/main_admin.dart. El panel se ejecuta como interfaz Flutter para web.
 
 
 
@@ -162,7 +149,7 @@ Los roles están distribuidos de la siguiente manera:
 
 - **Desarrollador Backend:** implementación de la API REST con Java y Spring Boot.
 
-- **Desarrollador Frontend (UI):** desarrollo de las interfaces móviles en Flutter bajo Clean Architecture.
+- **Desarrollador Frontend (UI):** desarrollo de las interfaces Flutter de ciudadano y administración.
 
 - **Desarrollador de Integraciones Asíncronas:** implementación de la programación asíncrona en Dart e integración con la API REST.
 
@@ -202,7 +189,7 @@ Para conocer los procedimientos detallados de creación, publicación e integrac
 
 ## Configuración del entorno local
 
-> Esta sección levanta únicamente la base de datos. Para ejecutar la API con la app, ver [Ejecución del sistema completo](#ejecución-del-sistema-completo-api--flutter).
+> Esta sección levanta únicamente el entorno heredado de PostgreSQL 17 desde la raíz. Para API, Keycloak y PostgreSQL 16 integrados, utiliza backend/docker-compose.yml y sigue [Ejecución del sistema completo](#ejecución-del-sistema-completo-api--flutter).
 
 
 
@@ -218,7 +205,7 @@ Antes de comenzar, es necesario contar con:
 
 - Docker Desktop con Docker Compose.
 
-- Java y Maven (para el desarrollo del backend, cuando esté disponible).
+- Java 21 y Maven (para ejecutar y probar el backend localmente; Docker permite levantar el entorno integrado).
 
 - Flutter y Dart (para el desarrollo de la aplicación móvil).
 
@@ -306,7 +293,7 @@ docker compose ps
 
 
 
-El contenedor `cuidagua_postgres` debe aparecer con estado `Up (healthy)`.
+El servicio de PostgreSQL debe aparecer en estado `healthy`.
 
 
 
@@ -412,10 +399,13 @@ flutter test
 
 Las respuestas usan el formato `{ "exito", "mensaje", "datos" }`. La sesión se renueva cuando vence el token. El `refreshToken` se guarda con `flutter_secure_storage` para recuperarla al volver a abrir la app, mientras no haya vencido.
 
-### Pendiente
+### Estado actual y validaciones
 
-- Pantalla de registro: `ApiService.registrar` ya existe, pero el formulario corresponde al PR #16.
-- Pantallas del panel y de la app del ciudadano (PR #16).
+- La app del ciudadano y el panel administrativo están incorporados en develop, con puntos de entrada Flutter separados.
+- El registro de ciudadanos se integra con POST /api/auth/registro.
+- El backend contiene las migraciones Flyway V1, V2 y V3.
+- Las pruebas automatizadas se ejecutan con flutter analyze, flutter test y, para el backend, mvn test o mvn verify según backend/README.md.
+- El arranque real del entorno Docker integrado, la persistencia tras reinicios y la validación manual de los flujos deben registrarse cuando se realicen; las instrucciones y pruebas automatizadas no demuestran por sí solas una validación manual completa.
 
 ## Documentación adicional
 
@@ -425,7 +415,7 @@ Las respuestas usan el formato `{ "exito", "mensaje", "datos" }`. La sesión se 
 
 - `docs/DECISIONES_TECNICAS.md`: decisiones técnicas y arquitectónicas del proyecto.
 
-- `.env.example`: plantilla de variables de entorno necesarias para PostgreSQL.
+- `backend/.env.example`: plantilla de variables opcionales del Compose integrado; `.env.example` de la raíz corresponde al Compose heredado.
 
 
 

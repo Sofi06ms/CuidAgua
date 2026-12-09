@@ -78,6 +78,57 @@ jobs:
           DB_PASSWORD: cuidagua
         run: mvn --batch-mode --no-transfer-progress verify
 
+
+  compose-integrated:
+    name: Docker Compose PostgreSQL, Keycloak and API
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Validate Docker Compose configuration
+        run: docker compose -f backend/docker-compose.yml config --quiet
+
+      - name: Build and start integrated environment
+        run: docker compose -f backend/docker-compose.yml up -d --build --wait --wait-timeout 300
+
+      - name: Verify API and Keycloak health endpoints
+        run: |
+          curl --fail --silent --show-error --retry 30 --retry-delay 5 --retry-connrefused http://localhost:8080/actuator/health
+          curl --fail --silent --show-error --retry 30 --retry-delay 5 --retry-connrefused http://localhost:8180/realms/cuidagua/.well-known/openid-configuration
+
+      - name: Verify Flyway applied V1, V2 and V3
+        run: |
+          versions="$(docker compose -f backend/docker-compose.yml exec -T db psql -U cuidagua -d cuidagua -Atc "SELECT version FROM flyway_schema_history WHERE success = true ORDER BY installed_rank")"
+          printf '%s\n' "$versions"
+          printf '%s\n' "$versions" | grep -qx '1'
+          printf '%s\n' "$versions" | grep -qx '2'
+          printf '%s\n' "$versions" | grep -qx '3'
+
+      - name: Verify PostgreSQL data survives container restart
+        run: |
+          docker compose -f backend/docker-compose.yml exec -T db psql -U cuidagua -d cuidagua -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS ci_persistence_probe (id integer PRIMARY KEY, marker text NOT NULL); INSERT INTO ci_persistence_probe (id, marker) VALUES (1, 'volume-persisted') ON CONFLICT (id) DO UPDATE SET marker = EXCLUDED.marker;"
+          docker compose -f backend/docker-compose.yml restart db
+          for attempt in $(seq 1 30); do
+            if docker compose -f backend/docker-compose.yml exec -T db pg_isready -U cuidagua -d cuidagua; then
+              break
+            fi
+            sleep 2
+          done
+          marker="$(docker compose -f backend/docker-compose.yml exec -T db psql -U cuidagua -d cuidagua -Atc "SELECT marker FROM ci_persistence_probe WHERE id = 1")"
+          test "$marker" = "volume-persisted"
+          curl --fail --silent --show-error --retry 20 --retry-delay 3 --retry-connrefused http://localhost:8080/actuator/health
+
+      - name: Show service status on failure
+        if: failure()
+        run: docker compose -f backend/docker-compose.yml ps && docker compose -f backend/docker-compose.yml logs --no-color
+
+      - name: Stop integrated environment
+        if: always()
+        run: docker compose -f backend/docker-compose.yml down
+
   flutter:
     name: Flutter analyze and widget tests
     runs-on: ubuntu-latest

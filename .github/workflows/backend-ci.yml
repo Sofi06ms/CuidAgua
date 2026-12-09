@@ -94,10 +94,18 @@ jobs:
       - name: Build and start integrated environment
         run: docker compose -f backend/docker-compose.yml up -d --build --wait --wait-timeout 300
 
-      - name: Verify API and Keycloak health endpoints
+      - name: Inspect integrated services
         run: |
-          curl --fail --silent --show-error --retry 30 --retry-delay 5 --retry-connrefused http://localhost:8080/actuator/health
-          curl --fail --silent --show-error --retry 30 --retry-delay 5 --retry-connrefused http://localhost:8180/realms/cuidagua/.well-known/openid-configuration
+          docker compose -f backend/docker-compose.yml ps --all
+          docker compose -f backend/docker-compose.yml logs --no-color --tail=100 db keycloak api
+
+      - name: Verify API health endpoint
+        run: |
+          curl --fail --silent --show-error --retry 60 --retry-delay 5 --retry-connrefused --max-time 10 http://localhost:8080/actuator/health
+
+      - name: Verify Keycloak realm endpoint
+        run: |
+          curl --fail --silent --show-error --retry 60 --retry-delay 5 --retry-connrefused --max-time 10 http://localhost:8180/realms/cuidagua/.well-known/openid-configuration
 
       - name: Verify Flyway applied V1, V2 and V3
         run: |

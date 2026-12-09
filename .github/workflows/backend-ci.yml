@@ -84,6 +84,7 @@ jobs:
 
 
   compose-integrated:
+    needs: test
     name: Docker Compose PostgreSQL, Keycloak and API
     runs-on: ubuntu-latest
     timeout-minutes: 20

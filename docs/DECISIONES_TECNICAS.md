@@ -148,23 +148,21 @@ Las contribuciones se proponen mediante Pull Requests conforme a `CONTRIBUTING.m
 
 ## 10. Evidencia de validaciones automatizadas
 
-En el commit `89b3c9c810940c560458658630c7ebc94d677a01` del PR #18, GitHub Actions registró la ejecución [Backend CI #48268816549](https://github.com/Sofi06ms/CuidAgua/actions/runs/48268816549) con resultado **success** (9 de diciembre de 2026). Los trabajos completados fueron:
+En el commit `1caec5bab595ccfc04dcaadd32392bdec88293d0` del PR #18, GitHub Actions registró la ejecución [Backend CI #48271027585](https://github.com/Sofi06ms/CuidAgua/actions/runs/48271027585) con resultado **success** (9 de diciembre de 2026). Los trabajos completados fueron:
 
 - **Flutter analyze and widget tests:** instalación de dependencias, análisis de Dart y pruebas Flutter.
 - **Maven tests and PostgreSQL integration (Java 21):** pruebas Maven y de integración con PostgreSQL.
+- **Docker Compose PostgreSQL, Keycloak and API:** validación de la configuración, construcción y arranque de los tres servicios; respuesta HTTP de Actuator; descubrimiento del realm de Keycloak; aplicación de Flyway V1, V2 y V3; y persistencia de un registro de prueba después de reiniciar el contenedor PostgreSQL.
 
-Esta evidencia acredita los controles automatizados para el commit indicado. No acredita por sí sola el arranque del Compose integrado, la disponibilidad de Keycloak real ni la persistencia de datos tras reiniciar contenedores. GitHub Actions debe volver a ejecutarse y aprobarse sobre cualquier commit posterior antes de integrar el PR.
+La ejecución acredita la validación automatizada del entorno integrado en un runner limpio de GitHub Actions. No sustituye las pruebas manuales de los flujos funcionales completos desde Flutter ni una verificación en los equipos locales. GitHub Actions debe volver a ejecutarse y aprobarse sobre el commit final del PR antes de integrarlo.
 
 ## 11. Validaciones manuales pendientes
 
 Se requiere evidencia del equipo para:
 
-1. Registrar el arranque de PostgreSQL, Keycloak y API con `backend/docker-compose.yml`.
-2. Comprobar la aplicación de las migraciones V1, V2 y V3 sobre una base vacía.
-3. Verificar la conexión API–PostgreSQL y `/actuator/health`.
-4. Comprobar persistencia después de detener y reiniciar los contenedores sin borrar el volumen.
-5. Registrar pruebas de login, registro, reportes, avisos y permisos con backend real.
-6. Revisar las instrucciones de Codespaces y ejecución local.
+1. La construcción y el arranque integrado, los health checks de API y Keycloak, las migraciones V1–V3 y la persistencia tras reiniciar PostgreSQL ya cuentan con evidencia automatizada en GitHub Actions; el equipo puede repetirlos en su entorno local si necesita validar su configuración particular.
+2. Registrar pruebas funcionales de login, registro, reportes, avisos y permisos desde Flutter contra el backend real.
+3. Revisar las instrucciones de Codespaces y ejecución local.
 
 **Criterio de documentación:** una tecnología presente en archivos de configuración se registra como configuración observada; una prueba automatizada se identifica como tal; una validación manual solo se considera realizada cuando existe evidencia de su ejecución. Las recomendaciones provisionales no se presentan como acuerdos colectivos.
 

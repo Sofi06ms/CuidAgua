@@ -5,7 +5,7 @@ API REST que recibe y procesa las solicitudes de la app Flutter de CuidAgua: **r
 | Componente     | Tecnología                                   |
 |----------------|----------------------------------------------|
 | Lenguaje       | Java 21                                      |
-| Framework      | Spring Boot 3.5 (Maven)                      |
+| Framework      | Spring Boot 3.5.6 (Maven)                    |
 | Base de datos  | PostgreSQL 16 + migraciones con Flyway       |
 | Autenticación  | Keycloak 26 (tokens JWT, OAuth2 Resource Server) |
 | Entorno de desarrollo | GitHub Codespaces / Dev Containers    |

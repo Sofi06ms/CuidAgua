@@ -11,11 +11,17 @@ WORKDIR /build
 # Primero solo el pom.xml: así las dependencias quedan en una capa que Docker reutiliza
 # mientras no cambie el pom, y recompilar el código es mucho más rápido.
 COPY pom.xml .
-RUN mvn -B -q dependency:go-offline
-
 COPY src ./src
 # Las pruebas se corren aparte (mvn test / mvn verify); aquí solo se empaqueta el .jar.
-RUN mvn -B -q package -DskipTests
+# Maven Central puede limitar temporalmente las descargas (HTTP 429); se reintenta
+# la compilación para tolerar fallos transitorios del repositorio de dependencias.
+RUN for attempt in 1 2 3 4; do \
+      mvn -B -q -Dmaven.wagon.http.retryHandler.count=5 package -DskipTests && exit 0; \
+      echo "Maven build attempt ${attempt} failed; retrying after a short delay..." >&2; \
+      sleep $((attempt * 10)); \
+    done; \
+    echo "Maven build failed after 4 attempts." >&2; \
+    exit 1
 
 # ---------- Etapa 2: ejecutar con un JRE 21 ----------
 FROM eclipse-temurin:21-jre

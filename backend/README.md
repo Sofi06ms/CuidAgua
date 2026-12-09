@@ -10,7 +10,7 @@ API REST que recibe y procesa las solicitudes de la app Flutter de CuidAgua: **r
 | Autenticación  | Keycloak 26 (tokens JWT, OAuth2 Resource Server) |
 | Entorno de desarrollo | GitHub Codespaces / Dev Containers    |
 
-El esquema que utiliza la API se crea y evoluciona mediante las migraciones **Flyway** ubicadas en `src/main/resources/db/migration/`. El archivo `database/cuidagua_db.sql` de la raíz pertenece a una configuración heredada e independiente; no debe ejecutarse sobre la base administrada por Flyway. Ver la [sección 7](#7-base-de-datos).
+El esquema que utiliza la API se crea y evoluciona exclusivamente mediante las migraciones **Flyway** ubicadas en `src/main/resources/db/migration/`. El archivo `database/cuidagua_db.sql` de la raíz pertenece a un entorno heredado e independiente y puede tener un esquema distinto; no debe ejecutarse sobre la base administrada por Flyway. Ver la [sección 7](#7-base-de-datos).
 
 ---
 
@@ -669,18 +669,18 @@ Para los otros tokens usa `username=personal1` / `password=personal123` o `usern
 
 | Archivo | Contenido |
 |---------|-----------|
-| `V1__esquema_base_de_datos.sql` | Script oficial del rol de base de datos **sin cambios**: tablas `usuarios`, `zonas`, `reportes`, `evidencias`, `historial_estados`, `asignaciones` y `avisos`, sus índices y el catálogo de zonas (Zona Norte, Zona Centro, Zona Sur). No incluye los datos de prueba con `credencial_hash` ni los registros que dependen de ellos. |
+| `V1__esquema_base_de_datos.sql` | Primera migración de Flyway: crea las tablas base `usuarios`, `zonas`, `reportes`, `evidencias`, `historial_estados`, `asignaciones` y `avisos`, sus índices y el catálogo inicial de zonas. |
 | `V2__ajustes_api.sql` | Ajustes acordados: `usuarios.keycloak_id`; en `avisos`, las columnas `tipo`, `fecha_inicio`, `fecha_restablecimiento`, `creado_por_id` y `fecha_actualizacion`; restricciones CHECK de estados, categorías, tipos y coordenadas; la secuencia `folio_reportes_seq`; índices para los filtros. |
 | `V3__datos_pantallas_app.sql` | Lo que piden las pantallas de la app: tabla **`colonias`** (con las 5 colonias iniciales, cada una ligada a su zona); `usuarios.colonia_id`; en `reportes`, las columnas `colonia_id`, `ubicacion` y `prioridad` (`baja`/`media`/`alta`, por defecto `media`); estado `en_proceso`; categorías `agua_turbia` y `drenaje`; en `avisos`, las columnas `colonia_id` y `horario`, y `fecha_restablecimiento` pasa a ser opcional. |
 
-**No modifiques una migración que ya se ejecutó.** Para cambios nuevos crea `V4__descripcion.sql`, `V5__...` y avisa al rol de base de datos para que su script se mantenga igual al backend.
+**No modifiques una migración que ya se ejecutó.** Para cambios nuevos crea una migración incremental (`V4__descripcion.sql`, `V5__...`).
 
 #### Una sola fuente de verdad del esquema
 
 - **El esquema oficial son las migraciones de Flyway** de esta carpeta. La API las aplica sola al arrancar (`spring.flyway.enabled: true`) y Hibernate solo **valida** que las tablas coincidan (`ddl-auto: validate`).
 - Cada cambio de esquema es una **migración nueva** (`V4__...`), que debe funcionar sobre una base que ya tiene las anteriores, sin pedir que se borren volúmenes. `MigracionesIT` lo comprueba.
-- `database/cuidagua_db.sql` (raíz del repositorio) **no lo usa la API** ni el Compose del backend. Si el equipo lo conserva para instalaciones sin Flyway, lo mantiene el rol de base de datos y debe equivaler a V1 + V2 + V3 (sin la tabla `flyway_schema_history`). Para evitar que se separen: primero se crea la migración en el backend y después se actualiza el script en el mismo Sprint, nunca al revés.
-- No se debe importar ese script sobre una base que ya administra Flyway.
+- `database/cuidagua_db.sql` (raíz del repositorio) pertenece al entorno heredado y **no lo usa la API** ni el Compose del backend. Es un recurso independiente que puede no reflejar el esquema vigente de Flyway; no se considera una copia sincronizada ni una fuente de verdad para la API.
+- No se debe importar ese script sobre una base que ya administra Flyway. Los cambios del esquema de la API se realizan exclusivamente mediante nuevas migraciones versionadas.
 
 ### Usuarios y Keycloak
 

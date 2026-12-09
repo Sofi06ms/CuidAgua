@@ -148,25 +148,23 @@ Las contribuciones se proponen mediante Pull Requests conforme a `CONTRIBUTING.m
 
 ## 10. Evidencia de validaciones automatizadas
 
-En el commit `c5051075808ff4bfcfd443e528cc9d801ed583e5` del PR #18, GitHub Actions registró la ejecución [Backend CI #47904914467](https://github.com/Sofi06ms/CuidAgua/actions/runs/47904914467) con resultado **success** (7 de diciembre de 2026). Los trabajos completados fueron:
+En el commit `89b3c9c810940c560458658630c7ebc94d677a01` del PR #18, GitHub Actions registró la ejecución [Backend CI #48268816549](https://github.com/Sofi06ms/CuidAgua/actions/runs/48268816549) con resultado **success** (9 de diciembre de 2026). Los trabajos completados fueron:
 
 - **Flutter analyze and widget tests:** instalación de dependencias, análisis de Dart y pruebas Flutter.
 - **Maven tests and PostgreSQL integration (Java 21):** pruebas Maven y de integración con PostgreSQL.
 
-Esta evidencia acredita esos controles automatizados para el commit indicado. No acredita por sí sola el arranque del Compose integrado, la disponibilidad de Keycloak real ni la persistencia de datos tras reiniciar contenedores. El nuevo commit documental debe volver a pasar CI antes de integrar el PR.
+Esta evidencia acredita los controles automatizados para el commit indicado. No acredita por sí sola el arranque del Compose integrado, la disponibilidad de Keycloak real ni la persistencia de datos tras reiniciar contenedores. GitHub Actions debe volver a ejecutarse y aprobarse sobre cualquier commit posterior antes de integrar el PR.
 
 ## 11. Validaciones manuales pendientes
 
 Se requiere evidencia del equipo para:
-
 
 1. Registrar el arranque de PostgreSQL, Keycloak y API con `backend/docker-compose.yml`.
 2. Comprobar la aplicación de las migraciones V1, V2 y V3 sobre una base vacía.
 3. Verificar la conexión API–PostgreSQL y `/actuator/health`.
 4. Comprobar persistencia después de detener y reiniciar los contenedores sin borrar el volumen.
 5. Registrar pruebas de login, registro, reportes, avisos y permisos con backend real.
-6. Confirmar que GitHub Actions vuelva a finalizar correctamente sobre el commit final del PR.
-7. Revisar las instrucciones de Codespaces y ejecución local.
+6. Revisar las instrucciones de Codespaces y ejecución local.
 
 **Criterio de documentación:** una tecnología presente en archivos de configuración se registra como configuración observada; una prueba automatizada se identifica como tal; una validación manual solo se considera realizada cuando existe evidencia de su ejecución. Las recomendaciones provisionales no se presentan como acuerdos colectivos.
 

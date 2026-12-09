@@ -372,9 +372,10 @@ Levanta la API (`http://localhost:8080`), Keycloak (`http://localhost:8180`) y P
 
 ### 2. App Flutter
 
-Desde la raíz del repositorio, en la rama que contiene la app:
+Si continúas en la misma terminal después de levantar el backend, vuelve primero a la raíz del repositorio. Ejecuta Flutter desde la raíz, en la rama que contiene la app:
 
 ```bash
+cd ..
 flutter pub get
 flutter run -d chrome
 ```

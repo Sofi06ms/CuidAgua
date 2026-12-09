@@ -21,8 +21,13 @@ RUN mvn -B -q package -DskipTests
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 
-# Usuario sin privilegios para no ejecutar la API como root.
-RUN groupadd --system cuidagua && useradd --system --gid cuidagua cuidagua
+# curl se usa exclusivamente para comprobar el endpoint real de salud de Spring Boot.
+# Se instala antes de cambiar al usuario sin privilegios.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system cuidagua \
+    && useradd --system --gid cuidagua cuidagua
 
 COPY --from=build /build/target/*.jar /app/cuidagua-api.jar
 

@@ -7,6 +7,8 @@ on:
       - main
     paths:
       - "backend/**"
+      - "README.md"
+      - "docs/**"
       - "lib/**"
       - "test/**"
       - "pubspec.yaml"
@@ -20,6 +22,8 @@ on:
       - main
     paths:
       - "backend/**"
+      - "README.md"
+      - "docs/**"
       - "lib/**"
       - "test/**"
       - "pubspec.yaml"

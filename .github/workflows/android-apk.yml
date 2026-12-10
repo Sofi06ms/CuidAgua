@@ -39,7 +39,7 @@ jobs:
 
   build-apk:
     name: Compilar APK ciudadano
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && vars.API_BASE_URL != ''
     needs: validate
     runs-on: ubuntu-latest
     steps:

@@ -56,8 +56,8 @@ jobs:
             *) echo "::error::API_BASE_URL debe comenzar con https://"; exit 1 ;;
           esac
           case "$API_BASE_URL" in
-            *example.com*|*example.invalid*|*localhost*|*127.0.0.1*|*192.168.*|*10.0.2.2*)
-              echo "::error::API_BASE_URL contiene una dirección de ejemplo o local."; exit 1 ;;
+            *example.com*|*example.invalid*|*localhost*|*127.0.0.1*|*192.168.*|*10.0.2.2*|*github.com*)
+              echo "::error::API_BASE_URL contiene una dirección de ejemplo, local o de repositorio; configura la URL real del backend."; exit 1 ;;
           esac
       - name: Descargar código
         uses: actions/checkout@v4

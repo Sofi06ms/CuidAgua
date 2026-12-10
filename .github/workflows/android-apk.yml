@@ -1,0 +1,88 @@
+name: Android APK - CuidAgua ciudadano
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - '.github/workflows/android-apk.yml'
+      - 'android/**'
+      - 'lib/**'
+      - 'test/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+  push:
+    branches: [feature/android-apk-release]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  validate:
+    name: Validar Flutter
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+      - name: Instalar Flutter estable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Instalar dependencias
+        run: flutter pub get
+      - name: Analizar código
+        run: flutter analyze
+      - name: Ejecutar pruebas
+        run: flutter test
+
+  build-apk:
+    name: Compilar APK ciudadano
+    if: github.event_name != 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validar URL pública de API
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: |
+          if [ -z "$API_BASE_URL" ]; then
+            echo "::error::Configura la variable de repositorio API_BASE_URL con la URL HTTPS pública de la API (por ejemplo, https://api.tudominio.gob.mx/api)."
+            exit 1
+          fi
+          case "$API_BASE_URL" in
+            https://*) ;;
+            *) echo "::error::API_BASE_URL debe comenzar con https://"; exit 1 ;;
+          esac
+          case "$API_BASE_URL" in
+            *example.com*|*example.invalid*|*localhost*|*127.0.0.1*|*192.168.*|*10.0.2.2*)
+              echo "::error::API_BASE_URL contiene una dirección de ejemplo o local."; exit 1 ;;
+          esac
+      - name: Descargar código
+        uses: actions/checkout@v4
+      - name: Instalar Flutter estable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Instalar dependencias
+        run: flutter pub get
+      - name: Compilar APK release
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: flutter build apk --release --target lib/main.dart --dart-define=API_URL="$API_BASE_URL"
+      - name: Publicar APK como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: CuidAgua-ciudadano-android
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Crear lanzamiento de GitHub al etiquetar una versión
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: CuidAgua ciudadano ${{ github.ref_name }}
+          generate_release_notes: true
+          files: build/app/outputs/flutter-apk/app-release.apk

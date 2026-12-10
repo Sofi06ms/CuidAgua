@@ -380,6 +380,12 @@ flutter pub get
 flutter run -d chrome
 ```
 
+Panel web (administrador y personal):
+
+```bash
+flutter run -d chrome -t lib/main_admin.dart
+```
+
 La app pide correo y contraseña. Las cuentas de prueba locales están en `backend/README.md`. Sin iniciar sesión se pueden consultar avisos y reportes, pero no enviar.
 
 ### 3. Pruebas

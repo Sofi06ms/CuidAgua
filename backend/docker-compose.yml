@@ -53,7 +53,7 @@ services:
       - "8180:8180"
     healthcheck:
       # La imagen no trae curl: se consulta /health/ready (puerto de administración 9000) con bash.
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -91,6 +91,13 @@ services:
         condition: service_healthy
       keycloak:
         condition: service_healthy
+    # Compose no considera lista la API hasta que Spring Boot responda HTTP 200 en Actuator.
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
 
 volumes:
   pgdata:

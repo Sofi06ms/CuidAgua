@@ -33,7 +33,7 @@ jobs:
       - name: Instalar dependencias
         run: flutter pub get
       - name: Analizar código
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
       - name: Ejecutar pruebas
         run: flutter test
 

@@ -1,0 +1,17 @@
+# Proxy HTTPS de CuidAgua en el servidor.
+# Caddy obtiene y renueva solo el certificado de Let's Encrypt para {$DOMINIO}
+# y reenvía todo a la API (contenedor `api`, puerto 8080, red interna de Docker).
+{
+	email {$CORREO_CERTIFICADO}
+}
+
+{$DOMINIO} {
+	encode gzip
+	reverse_proxy api:8080
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

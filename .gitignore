@@ -1,3 +1,7 @@
+# Despliegue en servidor (secretos generados por deploy/instalar_servidor.sh)
+deploy/.env.prod
+deploy/credenciales.txt
+
 # Variables de entorno y secretos
 .env
 .env.*

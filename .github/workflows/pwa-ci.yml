@@ -1,0 +1,38 @@
+name: PWA CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - "web/**"
+      - "pruebas_pwa/**"
+      - ".github/workflows/pwa-ci.yml"
+  push:
+    branches: [develop, main]
+    paths:
+      - "web/**"
+      - "pruebas_pwa/**"
+      - ".github/workflows/pwa-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  service-worker:
+    name: Service Worker, offline y Background Sync (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validar manifest.json
+        run: node -e "const m=require('./web/manifest.json'); for (const k of ['name','short_name','start_url','display','icons','theme_color','background_color']) if(!m[k]) throw new Error('Falta '+k+' en manifest.json'); console.log('manifest.json OK')"
+      - name: Instalar Playwright
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Probar Service Worker
+        run: node pruebas_pwa/probar_sw.js

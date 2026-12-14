@@ -241,6 +241,8 @@ class ApiService {
     required TipoProblema tipo,
     required String colonia,
     String? ubicacion,
+    double? latitud,
+    double? longitud,
   }) async {
     final ubicacionLimpia = ubicacion?.trim();
     final response = await _protegida(
@@ -253,6 +255,12 @@ class ApiService {
           'colonia': colonia,
           if (ubicacionLimpia != null && ubicacionLimpia.isNotEmpty)
             'ubicacion': ubicacionLimpia,
+          // Coordenadas del GPS del dispositivo (opcionales), con 6 decimales
+          // (~10 cm), dentro de la precisión de las columnas de la base.
+          if (latitud != null && longitud != null) ...{
+            'latitud': double.parse(latitud.toStringAsFixed(6)),
+            'longitud': double.parse(longitud.toStringAsFixed(6)),
+          },
         }),
       ),
     );

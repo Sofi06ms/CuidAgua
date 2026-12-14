@@ -408,6 +408,26 @@ Las respuestas usan el formato `{ "exito", "mensaje", "datos" }`. La sesión se 
 - Las pruebas automatizadas se ejecutan con flutter analyze, flutter test y, para el backend, mvn test o mvn verify según backend/README.md.
 - El arranque real del entorno Docker integrado, la persistencia tras reinicios y la validación manual de los flujos deben registrarse cuando se realicen; las instrucciones y pruebas automatizadas no demuestran por sí solas una validación manual completa.
 
+## Progressive Web App (PWA)
+
+La versión web de CuidAgua es instalable y funciona sin conexión:
+
+- **Manifest** con íconos propios, splash screen y atajo "Nuevo reporte".
+- **Service Worker propio** (`web/sw.js`) con estrategias Network First, Stale-While-Revalidate y Cache First.
+- **Modo offline:** muestra los últimos reportes y avisos guardados y deja enviar reportes sin señal (cola en IndexedDB + Background Sync).
+- **Notificaciones** al sincronizar reportes y al publicarse avisos nuevos.
+- **GPS:** el reporte puede incluir la ubicación del dispositivo.
+
+Detalle de la arquitectura, las estrategias, las pruebas (incluida la auditoría Lighthouse) y el despliegue con HTTPS en [`docs/PWA.md`](docs/PWA.md).
+
+Prueba automatizada del Service Worker:
+
+```bash
+npm install --no-save playwright
+npx playwright install chromium
+node pruebas_pwa/probar_sw.js
+```
+
 ## Documentación adicional
 
 

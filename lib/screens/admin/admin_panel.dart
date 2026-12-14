@@ -167,15 +167,19 @@ class AdminPanel extends StatelessWidget {
             );
           },
         ),
-        const SizedBox(height: 20),
-        BannerAccion(
-          icono: Icons.campaign_rounded,
-          titulo: '¿Hay un corte o mantenimiento?',
-          subtitulo: 'Publica un aviso y la ciudadanía lo verá al instante',
-          boton: 'Publicar aviso',
-          iconoBoton: Icons.add_rounded,
-          onPressed: onVerAvisos,
-        ),
+        // Solo el administrador puede publicar avisos (la API responde 403
+        // al personal), así que el banner se muestra únicamente a ese rol.
+        if (usuario.esAdmin) ...[
+          const SizedBox(height: 20),
+          BannerAccion(
+            icono: Icons.campaign_rounded,
+            titulo: '¿Hay un corte o mantenimiento?',
+            subtitulo: 'Publica un aviso y la ciudadanía lo verá al instante',
+            boton: 'Publicar aviso',
+            iconoBoton: Icons.add_rounded,
+            onPressed: onVerAvisos,
+          ),
+        ],
         const SizedBox(height: 24),
         _DosColumnas(
           izquierda: _Panel(

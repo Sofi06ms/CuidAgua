@@ -15,6 +15,10 @@ class AdminAvisos extends StatelessWidget {
   final Object? error;
   final Future<void> Function() onCambio;
 
+  /// Solo el administrador puede publicar o eliminar avisos (la API responde
+  /// 403 al personal). El personal ve los avisos en modo de solo lectura.
+  final bool puedeEditar;
+
   const AdminAvisos({
     super.key,
     required this.api,
@@ -22,6 +26,7 @@ class AdminAvisos extends StatelessWidget {
     required this.cargando,
     required this.error,
     required this.onCambio,
+    this.puedeEditar = true,
   });
 
   Future<void> _nuevo(BuildContext context) async {
@@ -104,16 +109,17 @@ class AdminAvisos extends StatelessWidget {
       color: AppTheme.naranja,
       onRefresh: onCambio,
       acciones: [
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 50),
-            padding: const EdgeInsets.symmetric(horizontal: 22),
-            shape: const StadiumBorder(),
+        if (puedeEditar)
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 50),
+              padding: const EdgeInsets.symmetric(horizontal: 22),
+              shape: const StadiumBorder(),
+            ),
+            onPressed: () => _nuevo(context),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Nuevo aviso'),
           ),
-          onPressed: () => _nuevo(context),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Nuevo aviso'),
-        ),
       ],
       children: [
         if (cargando && avisos.isEmpty)
@@ -130,11 +136,12 @@ class AdminAvisos extends StatelessWidget {
           EstadoMensaje(
             icon: Icons.campaign_outlined,
             titulo: 'No hay avisos publicados',
-            detalle:
-                'Publica un aviso para informar sobre cortes o '
-                'mantenimientos.',
-            actionLabel: 'Nuevo aviso',
-            onAction: () => _nuevo(context),
+            detalle: puedeEditar
+                ? 'Publica un aviso para informar sobre cortes o '
+                    'mantenimientos.'
+                : 'Solo el administrador puede publicar avisos.',
+            actionLabel: puedeEditar ? 'Nuevo aviso' : null,
+            onAction: puedeEditar ? () => _nuevo(context) : null,
           )
         else
           LayoutBuilder(
@@ -151,7 +158,9 @@ class AdminAvisos extends StatelessWidget {
                       width: w,
                       child: AvisoCard(
                         aviso: a,
-                        onEliminar: () => _eliminar(context, a),
+                        onEliminar: puedeEditar
+                            ? () => _eliminar(context, a)
+                            : null,
                       ),
                     ),
                 ],

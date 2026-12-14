@@ -101,6 +101,7 @@ class _AdminShellState extends State<AdminShell> {
           cargando: _cargando,
           error: _error,
           onCambio: _cargar,
+          puedeEditar: widget.usuario.esAdmin,
         );
       default:
         return AdminPanel(

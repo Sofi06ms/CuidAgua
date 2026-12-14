@@ -1,0 +1,53 @@
+# Ajustes de PRODUCCIÓN que se suman a backend/docker-compose.yml (no lo reemplazan).
+# Se usa solo en el servidor, a través de deploy/instalar_servidor.sh:
+#
+#   docker compose -f backend/docker-compose.yml -f deploy/docker-compose.prod.yml \
+#                  --env-file deploy/.env.prod up -d --build
+#
+# Las rutas relativas parten de la carpeta backend/ (la del primer archivo).
+# Los valores secretos viven solo en deploy/.env.prod, en el servidor (ignorado por Git).
+
+services:
+  db:
+    # PostgreSQL deja de publicarse en internet: solo la API lo usa por la red interna.
+    ports: !reset []
+
+  keycloak:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Falta KEYCLOAK_ADMIN_PASSWORD en deploy/.env.prod}
+    volumes:
+      # Conserva usuarios, contraseñas y el secreto del cliente aunque se recree el contenedor.
+      - kcdata:/opt/keycloak/data
+
+  api:
+    ports: !reset []
+    environment:
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en deploy/.env.prod}
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?Falta KEYCLOAK_ADMIN_CLIENT_SECRET en deploy/.env.prod}
+      # En producción la API se niega a arrancar con el secreto de desarrollo.
+      KEYCLOAK_SECRET_DESARROLLO_PERMITIDO: "false"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      DOMINIO: ${DOMINIO:?Falta DOMINIO en deploy/.env.prod}
+      CORREO_CERTIFICADO: ${CORREO_CERTIFICADO:?Falta CORREO_CERTIFICADO en deploy/.env.prod}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ../deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  kcdata:
+  caddy_data:
+  caddy_config:

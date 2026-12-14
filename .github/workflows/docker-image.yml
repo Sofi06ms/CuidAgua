@@ -1,0 +1,55 @@
+name: Construir imagen Docker del backend
+
+on:
+  pull_request:
+    branches:
+      - develop
+    paths:
+      - "backend/**"
+      - ".github/workflows/docker-image.yml"
+  push:
+    branches:
+      - develop
+    paths:
+      - "backend/**"
+      - ".github/workflows/docker-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-backend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-image:
+    name: Construir y empaquetar imagen
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v5
+
+      - name: Construir imagen Docker
+        run: docker build --pull -t cuidagua-backend:${{ github.sha }} -t cuidagua-backend:latest ./backend
+
+      - name: Verificar imagen construida
+        run: |
+          docker image inspect cuidagua-backend:${{ github.sha }}
+          docker run --rm --entrypoint java cuidagua-backend:${{ github.sha }} -version
+
+      - name: Exportar imagen a archivo comprimido
+        run: |
+          docker save cuidagua-backend:${{ github.sha }} cuidagua-backend:latest | gzip -1 > cuidagua-backend.tar.gz
+          test -s cuidagua-backend.tar.gz
+          sha256sum cuidagua-backend.tar.gz
+
+      - name: Publicar imagen como artefacto descargable
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuidagua-backend-docker-image
+          path: cuidagua-backend.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

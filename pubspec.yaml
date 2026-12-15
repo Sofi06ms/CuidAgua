@@ -90,3 +90,7 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# Solo para compilar el APK en Windows (path_provider_android 2.3 usa jni y falla con AGP 9).
+dependency_overrides:
+  path_provider_android: 2.2.17

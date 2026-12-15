@@ -408,6 +408,28 @@ Las respuestas usan el formato `{ "exito", "mensaje", "datos" }`. La sesión se 
 - Las pruebas automatizadas se ejecutan con flutter analyze, flutter test y, para el backend, mvn test o mvn verify según backend/README.md.
 - El arranque real del entorno Docker integrado, la persistencia tras reinicios y la validación manual de los flujos deben registrarse cuando se realicen; las instrucciones y pruebas automatizadas no demuestran por sí solas una validación manual completa.
 
+## Versión en línea
+
+CuidAgua está desplegado y disponible desde cualquier red (HTTPS):
+
+| Componente | Dirección |
+|---|---|
+| App del ciudadano (PWA instalable) | https://cuidagua.netlify.app |
+| Panel administrativo | https://cuidagua-panel.netlify.app |
+| API (Spring Boot + PostgreSQL + Keycloak en Azure) | https://20-206-93-251.sslip.io/api |
+| Estado de la API | https://20-206-93-251.sslip.io/actuator/health |
+| APK para Android | Sección **Releases** del repositorio |
+
+Las cuentas del servidor en línea no son las de prueba de este README: se generan al desplegar y se comparten en privado. El procedimiento completo está en [`docs/DESPLIEGUE_NUBE.md`](docs/DESPLIEGUE_NUBE.md).
+
+### Compilar el APK apuntando a la API en línea
+
+```bash
+flutter build apk --release -t lib/main.dart --dart-define=API_URL=https://20-206-93-251.sslip.io/api
+```
+
+El APK queda en `build/app/outputs/flutter-apk/app-release.apk`.
+
 ## Progressive Web App (PWA)
 
 La versión web de CuidAgua es instalable y funciona sin conexión:

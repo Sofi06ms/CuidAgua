@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../models/models.dart';
 import '../services/api_service.dart';
@@ -53,6 +54,10 @@ class _NuevoReporteSheetState extends State<NuevoReporteSheet> {
   late String _colonia;
   bool _enviando = false;
 
+  // Ubicación GPS opcional del reporte.
+  Position? _posicion;
+  bool _ubicando = false;
+
   @override
   void initState() {
     super.initState();
@@ -69,6 +74,46 @@ class _NuevoReporteSheetState extends State<NuevoReporteSheet> {
     super.dispose();
   }
 
+  /// Pide permiso de ubicación y toma la posición actual del GPS.
+  /// En web usa la API de geolocalización del navegador (requiere HTTPS o
+  /// localhost); en Android, los permisos declarados en AndroidManifest.xml.
+  Future<void> _usarMiUbicacion() async {
+    final messenger = ScaffoldMessenger.of(context);
+    void avisar(String texto) =>
+        messenger.showSnackBar(SnackBar(content: Text(texto)));
+
+    setState(() => _ubicando = true);
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        avisar('Activa la ubicación (GPS) de tu dispositivo.');
+        return;
+      }
+      var permiso = await Geolocator.checkPermission();
+      if (permiso == LocationPermission.denied) {
+        permiso = await Geolocator.requestPermission();
+      }
+      if (permiso == LocationPermission.denied ||
+          permiso == LocationPermission.deniedForever) {
+        avisar(
+          'Sin permiso de ubicación. Puedes escribir la calle y la referencia.',
+        );
+        return;
+      }
+      final posicion = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
+        ),
+      );
+      if (!mounted) return;
+      setState(() => _posicion = posicion);
+    } catch (_) {
+      avisar('No pudimos obtener tu ubicación. Inténtalo de nuevo.');
+    } finally {
+      if (mounted) setState(() => _ubicando = false);
+    }
+  }
+
   Future<void> _enviar() async {
     FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate() || _enviando) return;
@@ -83,6 +128,8 @@ class _NuevoReporteSheetState extends State<NuevoReporteSheet> {
         tipo: _tipo ?? TipoProblema.otro,
         colonia: _colonia,
         ubicacion: _ubicacionController.text,
+        latitud: _posicion?.latitude,
+        longitud: _posicion?.longitude,
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
@@ -241,6 +288,30 @@ class _NuevoReporteSheetState extends State<NuevoReporteSheet> {
                 validator: (v) => (v == null || v.trim().isEmpty)
                     ? 'Indica la ubicación del problema'
                     : null,
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _ubicando ? null : _usarMiUbicacion,
+                icon: _ubicando
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        _posicion == null
+                            ? Icons.my_location_rounded
+                            : Icons.check_circle_rounded,
+                      ),
+                label: Text(
+                  _ubicando
+                      ? 'Obteniendo ubicación…'
+                      : _posicion == null
+                      ? 'Agregar mi ubicación (GPS)'
+                      : 'Ubicación agregada: '
+                            '${_posicion!.latitude.toStringAsFixed(5)}, '
+                            '${_posicion!.longitude.toStringAsFixed(5)}',
+                ),
               ),
               const SizedBox(height: 24),
 

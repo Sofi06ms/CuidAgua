@@ -1,35 +1,32 @@
 {
-    "name": "cuidagua_app",
-    "short_name": "cuidagua_app",
-    "start_url": ".",
+    "id": "./",
+    "name": "CuidAgua · Reporta fugas y problemas de agua",
+    "short_name": "CuidAgua",
+    "description": "Reporta fugas, falta de agua y otros problemas del servicio en tu colonia, sigue su atención y consulta los avisos de cortes y mantenimientos.",
+    "lang": "es-MX",
+    "dir": "ltr",
+    "start_url": "./?source=pwa",
+    "scope": "./",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "display_override": ["standalone", "minimal-ui"],
+    "orientation": "any",
+    "background_color": "#071A3D",
+    "theme_color": "#1E6FE8",
+    "categories": ["utilities", "government", "lifestyle"],
     "prefer_related_applications": false,
     "icons": [
+        { "src": "icons/Icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+        { "src": "icons/Icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+        { "src": "icons/Icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+        { "src": "icons/Icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    ],
+    "shortcuts": [
         {
-            "src": "icons/Icon-192.png",
-            "sizes": "192x192",
-            "type": "image/png"
-        },
-        {
-            "src": "icons/Icon-512.png",
-            "sizes": "512x512",
-            "type": "image/png"
-        },
-        {
-            "src": "icons/Icon-maskable-192.png",
-            "sizes": "192x192",
-            "type": "image/png",
-            "purpose": "maskable"
-        },
-        {
-            "src": "icons/Icon-maskable-512.png",
-            "sizes": "512x512",
-            "type": "image/png",
-            "purpose": "maskable"
+            "name": "Nuevo reporte",
+            "short_name": "Reportar",
+            "description": "Abrir CuidAgua para reportar un problema de agua",
+            "url": "./?accion=reportar",
+            "icons": [{ "src": "icons/Icon-192.png", "sizes": "192x192", "type": "image/png" }]
         }
     ]
 }

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1E6FE8">
+  <title>CuidAgua · Sin conexión</title>
+  <style>
+    html, body { margin: 0; height: 100%; }
+    body {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      padding: 24px; box-sizing: border-box; text-align: center;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #EAF2FF;
+      background: linear-gradient(160deg, #0B3D91 0%, #0B2350 55%, #071A3D 100%);
+    }
+    img { width: 88px; height: 88px; border-radius: 22px; }
+    h1 { margin: 0; font-size: 24px; }
+    p { margin: 0; max-width: 420px; line-height: 1.5; opacity: .85; }
+    button {
+      margin-top: 8px; padding: 12px 22px; border: 0; border-radius: 999px; cursor: pointer;
+      font: 600 15px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #38B6FF; color: #04203F;
+    }
+  </style>
+</head>
+<body>
+  <img src="icons/Icon-192.png" alt="Logotipo de CuidAgua">
+  <h1>Estás sin conexión</h1>
+  <p>No pudimos cargar CuidAgua. Revisa tu internet e inténtalo de nuevo. Los reportes que hayas enviado sin conexión se mandarán solos al reconectarte.</p>
+  <button type="button" onclick="location.reload()">Reintentar</button>
+</body>
+</html>

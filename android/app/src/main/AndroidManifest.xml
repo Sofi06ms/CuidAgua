@@ -42,4 +42,9 @@
             <data android:mimeType="text/plain"/>
         </intent>
     </queries>
+    <!-- Internet para hablar con la API (necesario en el APK release). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Ubicación GPS para adjuntar coordenadas al reporte (paquete geolocator). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
 </manifest>
